@@ -134,6 +134,11 @@ export default function Home() {
       strongPrefix: "Major Plumbing Leaks or Flooding.",
       text: "",
     },
+    {
+      id: "e4",
+      strongPrefix: "Egress & Emergency Exit:",
+      text: "Ensure all hallways, doors, and pathways are completely free of blockages to guarantee safe, unobstructed exit from the unit in an emergency.",
+    },
   ];
 
   const nonEmergencyItems: ChecklistItem[] = [
