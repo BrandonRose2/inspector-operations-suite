@@ -9,18 +9,39 @@ interface ChecklistItem {
 }
 
 export default function Home() {
-  // State for interactive checkboxes
-  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+  // State for interactive checkboxes with localStorage persistence
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem("hqs_checked_items");
+      return saved ? JSON.parse(saved) : {};
+    } catch (e) {
+      console.error("Failed to load checked items from localStorage:", e);
+      return {};
+    }
+  });
 
   const toggleItem = (id: string) => {
-    setCheckedItems((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
+    setCheckedItems((prev) => {
+      const updated = {
+        ...prev,
+        [id]: !prev[id],
+      };
+      try {
+        localStorage.setItem("hqs_checked_items", JSON.stringify(updated));
+      } catch (e) {
+        console.error("Failed to save checked items to localStorage:", e);
+      }
+      return updated;
+    });
   };
 
   const resetAll = () => {
     setCheckedItems({});
+    try {
+      localStorage.removeItem("hqs_checked_items");
+    } catch (e) {
+      console.error("Failed to clear localStorage:", e);
+    }
   };
 
   const handlePrint = () => {
