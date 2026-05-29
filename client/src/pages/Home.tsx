@@ -126,9 +126,9 @@ export default function Home() {
           className="inline-block transition-all duration-300 hover:scale-105 hover:drop-shadow-[0_0_18px_rgba(100,160,255,0.55)] print:pointer-events-none"
         >
           <img
-            src="/manus-storage/AptCorpShimmer_transparent_8e5d815e.gif"
+            src="/manus-storage/AptCorpShimmer_refined_e40dbe01.gif"
             alt="ApartmentCorp"
-            className="h-28 w-auto filter drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)] print:h-[70pt] print:grayscale print:contrast-125"
+            className="h-28 w-auto filter drop-shadow-[0_2px_10px_rgba(255,255,255,0.15)] drop-shadow-[0_8px_24px_rgba(0,0,0,0.7)] print:h-[70pt] print:grayscale print:contrast-125"
           />
         </a>
         <h1 className="mt-6 text-2xl sm:text-3xl font-bold tracking-wider uppercase text-[#e8f0ff] drop-shadow-[0_2px_12px_rgba(50,120,255,0.4)] print:text-black print:shadow-none print:text-[15pt] print:mt-4">
