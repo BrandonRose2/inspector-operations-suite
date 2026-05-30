@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { 
   Check, Printer, RefreshCw, Plus, Trash2, Calendar, Building, Hash, 
@@ -36,6 +37,7 @@ interface InspectionRecord {
   makeReadyStatus: Record<string, "OK" | "RR" | "CLEAN" | "">; // Maps itemId -> status for Page 2
   preMoveOutStatus: Record<string, { needed: string; date: string; vendor: string; comments: string }>; // For Page 3
   chargeListPrices: Record<string, string>; // Maps chargeItemId -> custom price override
+  chargeListChecked?: Record<string, boolean>; // Maps chargeItemId -> checked status for Total Calculator
   lastUpdated: string;
 }
 
@@ -220,7 +222,70 @@ const DEFAULT_CHARGE_CATEGORIES: ChargeCategory[] = [
   }
 ];
 
+// Regional Pricing Presets
+const REGIONAL_PRESETS: Record<string, Record<string, string>> = {
+  leslie: {}, // Default prices (empty means fall back to defaults)
+  brandon_tx: {
+    c_bath_1: "$85.00",
+    c_bath_2: "$55.00",
+    c_bath_7: "$35.00",
+    c_bath_13: "$15.00",
+    c_kit_1: "$95.00 & up",
+    c_kit_9: "$450.00",
+    c_door_2: "$105.00",
+    c_door_10: "$40.00",
+    c_sr_1: "$50.00",
+    c_sr_2: "$95.00",
+    c_sr_3: "$140.00",
+    c_elec_12: "$8.00",
+    c_elec_13: "$8.00 each",
+    c_paint_4: "$110.00",
+    c_clean_1: "$155.00",
+    c_clean_2: "$175.00",
+    c_clean_3: "$195.00",
+    c_clean_4: "$215.00",
+  },
+  chris_fl: {
+    c_bath_1: "$90.00",
+    c_bath_4: "$60.00 & up",
+    c_bath_6: "$90.00 & up",
+    c_kit_1: "$90.00 & up",
+    c_door_2: "$110.00",
+    c_door_12: "$75.00",
+    c_sr_1: "$55.00",
+    c_sr_2: "$100.00",
+    c_sr_3: "$150.00",
+    c_paint_4: "$120.00",
+    c_maint_3: "$75.00",
+    c_maint_4: "$65.00",
+    c_clean_1: "$160.00",
+    c_clean_2: "$180.00",
+    c_clean_3: "$200.00",
+    c_clean_4: "$225.00",
+  },
+  bob_la: {
+    c_bath_1: "$70.00",
+    c_bath_2: "$45.00",
+    c_bath_7: "$25.00",
+    c_kit_9: "$350.00",
+    c_door_2: "$85.00",
+    c_door_10: "$30.00",
+    c_sr_1: "$40.00",
+    c_sr_2: "$75.00",
+    c_sr_3: "$110.00",
+    c_paint_4: "$90.00",
+    c_clean_1: "$135.00",
+    c_clean_2: "$155.00",
+    c_clean_3: "$175.00",
+    c_clean_4: "$190.00",
+  }
+};
+
 export default function Home() {
+  // The userAuth hooks provides authentication state
+  // To implement login/logout functionality, simply call logout() or redirect to getLoginUrl()
+  let { user, loading, error, isAuthenticated, logout } = useAuth();
+
   // ── Tab Management ──
   const [activeTab, setActiveRecordTab] = useState<"hqs" | "make_ready" | "pre_move_out" | "charge_list">("hqs");
 
@@ -250,7 +315,26 @@ export default function Home() {
   const [makeReadyStatus, setMakeReadyStatus] = useState<Record<string, "OK" | "RR" | "CLEAN" | "">>({});
   const [preMoveOutStatus, setPreMoveOutStatus] = useState<Record<string, { needed: string; date: string; vendor: string; comments: string }>>({});
   const [chargeListPrices, setChargeListPrices] = useState<Record<string, string>>({});
+  const [chargeListChecked, setChargeListChecked] = useState<Record<string, boolean>>({});
   const [newCustomText, setNewCustomText] = useState("");
+  const [printBlankAll, setPrintBlankAll] = useState(false);
+
+  const exportAllBlank = () => {
+    setPrintBlankAll(true);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => setPrintBlankAll(false), 500);
+    }, 80);
+  };
+
+  useEffect(() => {
+    if (printBlankAll) {
+      document.body.classList.add("printing-blank-all");
+    } else {
+      document.body.classList.remove("printing-blank-all");
+    }
+    return () => document.body.classList.remove("printing-blank-all");
+  }, [printBlankAll]);
 
   // Auto-generate unit numbers dropdown list based on selected building
   const activeBuildingConfig = PROPERTIES_DIRECTORY.find(p => p.name === building) || PROPERTIES_DIRECTORY[0];
@@ -262,37 +346,31 @@ export default function Home() {
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       const now = audioCtx.currentTime;
 
-      // Primary crystal chime (higher pitch)
-      const osc1 = audioCtx.createOscillator();
-      const gain1 = audioCtx.createGain();
-      osc1.type = "sine";
-      osc1.frequency.setValueAtTime(880, now); // A5 note
-      osc1.frequency.exponentialRampToValueAtTime(1320, now + 0.15); // Swells upward beautifully
-      gain1.gain.setValueAtTime(0.001, now);
-      gain1.gain.linearRampToValueAtTime(0.12, now + 0.05); // Smooth attack swell
-      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.4); // Elegant lingering decay
+      // White noise burst — sounds like a real mechanical click
+      const bufferSize = audioCtx.sampleRate * 0.02; // 20ms of noise
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1);
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
 
-      // Harmony chime (softer, lower pitch)
-      const osc2 = audioCtx.createOscillator();
-      const gain2 = audioCtx.createGain();
-      osc2.type = "sine";
-      osc2.frequency.setValueAtTime(554.37, now); // C#5 note (forming a major third harmony)
-      osc2.frequency.exponentialRampToValueAtTime(880, now + 0.2);
-      gain2.gain.setValueAtTime(0.001, now);
-      gain2.gain.linearRampToValueAtTime(0.08, now + 0.08);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5); // Fades slightly slower
+      // Shape the noise into a sharp click envelope
+      const gainNode = audioCtx.createGain();
+      gainNode.gain.setValueAtTime(0.4, now);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
 
-      // Connect nodes
-      osc1.connect(gain1);
-      gain1.connect(audioCtx.destination);
-      osc2.connect(gain2);
-      gain2.connect(audioCtx.destination);
+      // High-pass filter to make it crisp, not boomy
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.value = 1000;
 
-      // Start & Stop
-      osc1.start(now);
-      osc1.stop(now + 0.45);
-      osc2.start(now);
-      osc2.stop(now + 0.55);
+      noise.connect(filter);
+      filter.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      noise.start(now);
+      noise.stop(now + 0.02);
     } catch (e) {
       console.warn("AudioContext blocked or failed to load:", e);
     }
@@ -315,6 +393,8 @@ export default function Home() {
         setPreMoveOutStatus(savedPreMoveOut ? JSON.parse(savedPreMoveOut) : {});
         const savedPrices = localStorage.getItem("hqs_chargelist_prices_v3");
         setChargeListPrices(savedPrices ? JSON.parse(savedPrices) : {});
+        const savedCheckedCharges = localStorage.getItem("hqs_chargelist_checked_v3");
+        setChargeListChecked(savedCheckedCharges ? JSON.parse(savedCheckedCharges) : {});
       } catch (e) {
         console.error("Error loading default record:", e);
       }
@@ -329,6 +409,7 @@ export default function Home() {
         setMakeReadyStatus(active.makeReadyStatus || {});
         setPreMoveOutStatus(active.preMoveOutStatus || {});
         setChargeListPrices(active.chargeListPrices || {});
+        setChargeListChecked(active.chargeListChecked || {});
       }
     }
   }, [activeRecordId]);
@@ -344,6 +425,7 @@ export default function Home() {
       localStorage.setItem("hqs_makeready_status_v3", JSON.stringify(makeReadyStatus));
       localStorage.setItem("hqs_premoveout_status_v3", JSON.stringify(preMoveOutStatus));
       localStorage.setItem("hqs_chargelist_prices_v3", JSON.stringify(chargeListPrices));
+      localStorage.setItem("hqs_chargelist_checked_v3", JSON.stringify(chargeListChecked));
     } else {
       setInspectionRecords(prev => {
         const updated = prev.map(r => {
@@ -358,6 +440,7 @@ export default function Home() {
               makeReadyStatus,
               preMoveOutStatus,
               chargeListPrices,
+              chargeListChecked,
               lastUpdated: new Date().toLocaleString()
             };
           }
@@ -367,7 +450,7 @@ export default function Home() {
         return updated;
       });
     }
-  }, [building, unit, managerName, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, chargeListPrices, activeRecordId]);
+  }, [building, unit, managerName, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, chargeListPrices, chargeListChecked, activeRecordId]);
 
   // Save records list
   useEffect(() => {
@@ -458,6 +541,37 @@ export default function Home() {
     }));
   };
 
+  // Helper to format a string as currency on enter or blur
+  const formatAsCurrency = (itemId: string, value: string) => {
+    // Strip everything except numbers, decimal point, and negative sign
+    const cleanValue = value.replace(/[^0-9.-]/g, "");
+    const parsed = parseFloat(cleanValue);
+
+    if (!isNaN(parsed)) {
+      // Always write the formatted value so React sees a change and re-renders
+      const formatted = `$${parsed.toFixed(2)}`;
+      setChargeListPrices((prev) => ({ ...prev, [itemId]: formatted }));
+    } else if (!value.trim()) {
+      // Empty field — restore the default price
+      const defaultItem = DEFAULT_CHARGE_CATEGORIES
+        .flatMap(cat => cat.items)
+        .find(item => item.id === itemId);
+      if (defaultItem) {
+        setChargeListPrices((prev) => ({ ...prev, [itemId]: defaultItem.price }));
+      }
+    }
+    // Non-numeric non-empty strings ("N/A", "To be determined") are kept as-is
+  };
+
+  // Toggle charge item checked state
+  const toggleChargeItem = (itemId: string) => {
+    setChargeListChecked((prev) => {
+      const updated = { ...prev, [itemId]: !prev[itemId] };
+      playUpliftingChime();
+      return updated;
+    });
+  };
+
   const addCustomItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustomText.trim()) return;
@@ -493,6 +607,7 @@ export default function Home() {
       makeReadyStatus: {},
       preMoveOutStatus: {},
       chargeListPrices: {},
+      chargeListChecked: {},
       lastUpdated: new Date().toLocaleString()
     };
     setInspectionRecords(prev => [newRecord, ...prev]);
@@ -519,6 +634,7 @@ export default function Home() {
       setMakeReadyStatus({});
       setPreMoveOutStatus({});
       setChargeListPrices({});
+      setChargeListChecked({});
     }
   };
 
@@ -630,7 +746,20 @@ export default function Home() {
     activeTab === "hqs" ? Object.keys(checkedTimestamps).filter(k => k.startsWith("e") || k.startsWith("ne") || k.startsWith("custom")).length :
     activeTab === "make_ready" ? Object.keys(makeReadyStatus).filter(k => makeReadyStatus[k] !== "").length :
     activeTab === "pre_move_out" ? Object.keys(preMoveOutStatus).filter(k => preMoveOutStatus[k]?.needed !== "").length :
-    Object.keys(chargeListPrices).length; // custom overridden price count for charge list
+    Object.keys(chargeListChecked).filter(k => chargeListChecked[k]).length; // count of checked items in charge list
+
+  // Calculate sum of checked items in Charge List
+  const totalCheckedCharges = DEFAULT_CHARGE_CATEGORIES.flatMap(cat => cat.items).reduce((sum, item) => {
+    const isChecked = chargeListChecked[item.id] || false;
+    if (!isChecked) return sum;
+
+    const currentPrice = chargeListPrices[item.id] !== undefined ? chargeListPrices[item.id] : item.price;
+    // Extract numerical value from price string (e.g. "$75.00" -> 75.00, "$40.00 & up" -> 40.00, "$.95" -> 0.95)
+    const cleanValue = currentPrice.replace(/[^0-9.-]/g, "");
+    const parsed = parseFloat(cleanValue);
+    
+    return sum + (isNaN(parsed) ? 0 : parsed);
+  }, 0);
 
   const progressPercent = totalItemsCount > 0 ? Math.round((completedItemsCount / totalItemsCount) * 100) : 0;
 
@@ -816,7 +945,14 @@ export default function Home() {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-400/45 bg-blue-600/18 text-blue-300 hover:bg-blue-600/32 hover:border-blue-400 hover:shadow-[0_0_14px_rgba(96,165,250,0.25)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
             >
               <Printer className="h-3 w-3" />
-              Export 2-Page PDF
+              Export PDF
+            </Button>
+            <Button
+              onClick={exportAllBlank}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-400/30 bg-slate-600/15 text-slate-300 hover:bg-slate-600/30 hover:border-slate-400 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
+            >
+              <FileText className="h-3 w-3" />
+              Export All - Blank
             </Button>
           </div>
         </div>
@@ -904,6 +1040,7 @@ export default function Home() {
                   type="text"
                   value={managerName}
                   onChange={(e) => setManagerName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                   placeholder="e.g. Leslie"
                   className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
                 />
@@ -1261,6 +1398,7 @@ export default function Home() {
                               placeholder="MM/DD"
                               value={state.date}
                               onChange={(e) => handlePreMoveOutChange(item.id, "date", e.target.value)}
+                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                               className="w-full bg-slate-950/40 border border-white/10 rounded px-1 py-0.5 text-[10px] text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[7.5pt]"
                             />
                           </td>
@@ -1272,6 +1410,7 @@ export default function Home() {
                               placeholder="Vendor"
                               value={state.vendor}
                               onChange={(e) => handlePreMoveOutChange(item.id, "vendor", e.target.value)}
+                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                               className="w-full bg-slate-950/40 border border-white/10 rounded px-1 py-0.5 text-[10px] text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[7.5pt]"
                             />
                           </td>
@@ -1283,6 +1422,7 @@ export default function Home() {
                               placeholder="Notes..."
                               value={state.comments}
                               onChange={(e) => handlePreMoveOutChange(item.id, "comments", e.target.value)}
+                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                               className="w-full bg-slate-950/40 border border-white/10 rounded px-1 py-0.5 text-[10px] text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[7.5pt]"
                             />
                           </td>
@@ -1299,12 +1439,28 @@ export default function Home() {
           {activeTab === "charge_list" && (
             <div className="print:text-black">
               
-              <div className="mb-4 bg-blue-600/10 border border-blue-500/20 rounded-xl p-3 text-xs text-slate-300 print:hidden">
-                <div className="font-bold text-white mb-1 flex items-center gap-1">
-                  <Edit3 className="h-3.5 w-3.5 text-blue-400" />
-                  Manager Mode: Customize Your Prices
+              <div className="mb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-blue-600/10 border border-blue-500/20 rounded-xl p-4 print:hidden">
+                <div className="text-xs text-slate-300">
+                  <div className="font-bold text-white mb-1 flex items-center gap-1">
+                    <Edit3 className="h-3.5 w-3.5 text-blue-400" />
+                    Manager Mode: Customize & Tally Charges
+                  </div>
+                  Click any price field directly to change the rate. **Check the boxes to the right** to tally up a total estimate for this unit!
                 </div>
-                These prices are prefilled with **Leslie's default rates**. Click any price field directly to change the pricing for your region. Custom pricing will save automatically!
+                
+                {/* Total Charges Tally Card */}
+                <div className="flex-shrink-0 w-full sm:w-auto bg-slate-950/60 border border-emerald-500/30 rounded-xl p-3 px-5 flex flex-col items-center justify-center">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Total Checked Charges</span>
+                  <span className="text-2xl font-black text-emerald-400 tracking-tight">
+                    ${totalCheckedCharges.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              {/* PDF Print Total Header (Visible on print only) */}
+              <div className="hidden print:flex justify-between items-center mb-4 p-2 bg-gray-100 border border-gray-300 rounded text-[9pt] font-bold">
+                <span>ESTIMATED CHARGES REPORT</span>
+                <span className="text-[10pt] text-black">TOTAL ESTIMATE: ${totalCheckedCharges.toFixed(2)}</span>
               </div>
 
               {/* 2-Column Responsive Grid on Screen, strict 2-Column layout on PDF Print */}
@@ -1324,27 +1480,55 @@ export default function Home() {
                     <div className="flex flex-col gap-1.5">
                       {cat.items.map((item) => {
                         const currentPrice = chargeListPrices[item.id] !== undefined ? chargeListPrices[item.id] : item.price;
+                        const isChecked = chargeListChecked[item.id] || false;
                         
                         return (
                           <div 
                             key={item.id}
-                            className="flex items-center justify-between gap-2 p-1 px-2 rounded bg-white/2 hover:bg-white/4 border border-white/4 transition-all print:bg-white print:border-none print:p-0.5"
+                            className={`flex items-center justify-between gap-2 p-1 px-2 rounded border transition-all print:bg-white print:border-none print:p-0.5 ${
+                              isChecked 
+                                ? "bg-emerald-500/10 border-emerald-500/30 text-white" 
+                                : "bg-white/2 hover:bg-white/4 border-white/4 text-slate-300"
+                            }`}
                           >
-                            <span className="text-xs text-slate-300 print:text-black print:text-[7.5pt] truncate">
+                            <span className="text-xs print:text-black print:text-[7.5pt] truncate">
                               {item.name}
                             </span>
 
-                            {/* Editable price input on screen, clean text display on PDF */}
-                            <div className="flex-shrink-0">
+                            {/* Controls container */}
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              {/* Editable price input on screen, clean text display on PDF */}
                               <input
                                 type="text"
                                 value={currentPrice}
                                 onChange={(e) => handlePriceChange(item.id, e.target.value)}
-                                className="w-24 sm:w-28 text-right bg-slate-950/60 border border-white/8 rounded px-1.5 py-0.5 text-xs text-emerald-400 font-semibold focus:outline-none focus:border-emerald-400/50 print:hidden"
+                                onBlur={(e) => formatAsCurrency(item.id, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    formatAsCurrency(item.id, (e.target as HTMLInputElement).value);
+                                    // Defer blur so state update completes first
+                                    setTimeout(() => (e.target as HTMLInputElement).blur(), 0);
+                                  }
+                                }}
+                                className="w-20 sm:w-24 text-right bg-slate-950/60 border border-white/8 rounded px-1.5 py-0.5 text-xs text-emerald-400 font-semibold focus:outline-none focus:border-emerald-400/50 print:hidden"
                               />
                               <span className="hidden print:inline text-right font-bold text-black text-[7.5pt]">
-                                {currentPrice}
+                                {currentPrice} {isChecked ? "✓" : ""}
                               </span>
+
+                              {/* Checkbox to the right of each number */}
+                              <button
+                                type="button"
+                                onClick={() => toggleChargeItem(item.id)}
+                                className={`w-5 h-5 rounded flex items-center justify-center border transition-all duration-150 print:hidden ${
+                                  isChecked
+                                    ? "bg-emerald-500 border-emerald-400 text-white shadow-[0_0_10px_rgba(16,185,129,0.4)]"
+                                    : "bg-slate-950/60 border-white/20 text-transparent hover:border-emerald-500/50"
+                                }`}
+                              >
+                                <Check className="h-3 w-3 stroke-[3]" />
+                              </button>
                             </div>
                           </div>
                         );
@@ -1383,17 +1567,192 @@ export default function Home() {
         </footer>
       </div>
 
+      {/* ── BLANK ALL TABS PRINT SECTION (only rendered when printBlankAll is true) ── */}
+      {printBlankAll && (
+        <div id="blank-all-print" className="hidden print:block">
+
+          {/* ── PAGE 1: HQS CHECKLIST (BLANK) ── */}
+          <div style={{ pageBreakAfter: "always" }}>
+            <div style={{ borderBottom: "1px solid #ccc", marginBottom: 8, paddingBottom: 6 }}>
+              <table style={{ width: "100%", fontSize: "8pt" }}><tbody>
+                <tr>
+                  <td style={{ fontWeight: "bold", width: "25%" }}>Building / Address:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", width: "25%" }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, width: "25%" }}>Inspector / Manager:</td>
+                  <td style={{ borderBottom: "1px solid #ddd" }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>HQS Fail Inspections Checklist</td>
+                </tr>
+              </tbody></table>
+            </div>
+            <div style={{ marginBottom: 6 }}>
+              <div style={{ fontWeight: "bold", fontSize: "8.5pt", marginBottom: 4 }}>24-Hour Emergency Repair Items</div>
+              <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gridTemplateColumns: "1fr", gap: 3 }}>
+                {hqsEmergencyItems.map(item => (
+                  <li key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 6, padding: "3px 4px", border: "1px solid #ddd", borderRadius: 3 }}>
+                    <span style={{ flexShrink: 0, width: 10, height: 10, border: "1.2px solid #555", borderRadius: 2, display: "inline-block", marginTop: 2 }} />
+                    <span style={{ fontSize: "8.5pt" }}>{item.strongPrefix && <strong>{item.strongPrefix} </strong>}{item.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <div style={{ fontWeight: "bold", fontSize: "8.5pt", marginBottom: 4 }}>Non-Emergency Items</div>
+              <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3 }}>
+                {hqsNonEmergencyItems.map(item => (
+                  <li key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 6, padding: "3px 4px", border: "1px solid #ddd", borderRadius: 3 }}>
+                    <span style={{ flexShrink: 0, width: 10, height: 10, border: "1.2px solid #555", borderRadius: 2, display: "inline-block", marginTop: 2 }} />
+                    <span style={{ fontSize: "8pt" }}>{item.strongPrefix && <strong>{item.strongPrefix} </strong>}{item.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {/* ── PAGE 2: MAKE READY CHECKLIST (BLANK) ── */}
+          <div style={{ pageBreakAfter: "always" }}>
+            <div style={{ borderBottom: "1px solid #ccc", marginBottom: 8, paddingBottom: 6 }}>
+              <table style={{ width: "100%", fontSize: "8pt" }}><tbody>
+                <tr>
+                  <td style={{ fontWeight: "bold", width: "25%" }}>Building / Address:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", width: "25%" }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, width: "25%" }}>Inspector / Manager:</td>
+                  <td style={{ borderBottom: "1px solid #ddd" }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Make Ready Checklist</td>
+                </tr>
+              </tbody></table>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {makeReadyItems.map(section => (
+                <div key={section.id} style={{ border: "1px solid #ccc", borderRadius: 4, padding: "6px 8px", breakInside: "avoid" }}>
+                  <div style={{ fontWeight: "bold", fontSize: "8.5pt", borderBottom: "1px solid #ddd", paddingBottom: 3, marginBottom: 4 }}>{section.title}</div>
+                  <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    {section.items.map((subItem, i) => (
+                      <li key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "8pt", padding: "1px 2px" }}>
+                        <span style={{ flex: 1 }}>{subItem}</span>
+                        <span style={{ display: "flex", gap: 6, flexShrink: 0, fontSize: "7pt" }}>
+                          <span style={{ display: "flex", alignItems: "center", gap: 2 }}><span style={{ width: 9, height: 9, border: "1px solid #333", display: "inline-block", borderRadius: 1 }} /> OK</span>
+                          <span style={{ display: "flex", alignItems: "center", gap: 2 }}><span style={{ width: 9, height: 9, border: "1px solid #333", display: "inline-block", borderRadius: 1 }} /> R/R</span>
+                          <span style={{ display: "flex", alignItems: "center", gap: 2 }}><span style={{ width: 9, height: 9, border: "1px solid #333", display: "inline-block", borderRadius: 1 }} /> CLN</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* ── PAGE 3: PRE-MOVE-OUT (BLANK) ── */}
+          <div style={{ pageBreakAfter: "always" }}>
+            <div style={{ borderBottom: "1px solid #ccc", marginBottom: 8, paddingBottom: 6 }}>
+              <table style={{ width: "100%", fontSize: "8pt" }}><tbody>
+                <tr>
+                  <td style={{ fontWeight: "bold", width: "25%" }}>Building / Address:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", width: "25%" }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, width: "25%" }}>Inspector / Manager:</td>
+                  <td style={{ borderBottom: "1px solid #ddd" }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Pre-Move-Out / Scheduling Inspection</td>
+                </tr>
+              </tbody></table>
+            </div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "8pt" }}>
+              <thead>
+                <tr style={{ borderBottom: "1.5px solid #999", fontSize: "7.5pt", fontWeight: "bold", textTransform: "uppercase" }}>
+                  <th style={{ padding: "4px 4px 4px 0", width: "28%", textAlign: "left" }}>Work Needed / Item</th>
+                  <th style={{ padding: "4px 2px", width: "14%", textAlign: "left" }}>Status</th>
+                  <th style={{ padding: "4px 2px", width: "14%", textAlign: "left" }}>Est. Date</th>
+                  <th style={{ padding: "4px 2px", width: "18%", textAlign: "left" }}>Vendor</th>
+                  <th style={{ padding: "4px 2px", width: "26%", textAlign: "left" }}>Comments / Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preMoveOutItems.map(item => (
+                  <tr key={item.id} style={{ borderBottom: "1px solid #e5e5e5" }}>
+                    <td style={{ padding: "4px 4px 4px 0" }}>
+                      <div style={{ fontWeight: "600", fontSize: "8pt" }}>{item.label}</div>
+                      <div style={{ fontSize: "7pt", color: "#666" }}>{item.desc}</div>
+                    </td>
+                    <td style={{ padding: "4px 2px" }}><div style={{ width: "100%", height: 14, borderBottom: "1px solid #bbb" }} /></td>
+                    <td style={{ padding: "4px 2px" }}><div style={{ width: "100%", height: 14, borderBottom: "1px solid #bbb" }} /></td>
+                    <td style={{ padding: "4px 2px" }}><div style={{ width: "100%", height: 14, borderBottom: "1px solid #bbb" }} /></td>
+                    <td style={{ padding: "4px 2px" }}><div style={{ width: "100%", height: 14, borderBottom: "1px solid #bbb" }} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* ── PAGE 4: CHARGE LIST (BLANK) ── */}
+          <div>
+            <div style={{ borderBottom: "1px solid #ccc", marginBottom: 8, paddingBottom: 6 }}>
+              <table style={{ width: "100%", fontSize: "8pt" }}><tbody>
+                <tr>
+                  <td style={{ fontWeight: "bold", width: "25%" }}>Building / Address:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", width: "25%" }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, width: "25%" }}>Inspector / Manager:</td>
+                  <td style={{ borderBottom: "1px solid #ddd" }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Repair / Replacement / Cleaning Charge List</td>
+                </tr>
+              </tbody></table>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 16px", fontSize: "7.5pt" }}>
+              {DEFAULT_CHARGE_CATEGORIES.map((cat, idx) => (
+                <div key={cat.category} style={{ border: "1px solid #ccc", borderRadius: 3, padding: "5px 7px", breakInside: "avoid", gridColumn: idx === DEFAULT_CHARGE_CATEGORIES.length - 1 ? "1 / -1" : undefined }}>
+                  <div style={{ fontWeight: "bold", fontSize: "8pt", borderBottom: "1px solid #ddd", paddingBottom: 3, marginBottom: 4 }}>{cat.category}</div>
+                  {cat.items.map(item => (
+                    <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1px 0", borderBottom: "1px dotted #eee" }}>
+                      <span style={{ flex: 1 }}>{item.name}</span>
+                      <span style={{ fontWeight: "bold", marginLeft: 8, whiteSpace: "nowrap" }}>{item.price}</span>
+                      <span style={{ width: 10, height: 10, border: "1px solid #555", borderRadius: 2, display: "inline-block", marginLeft: 6, flexShrink: 0 }} />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32, marginTop: 20, paddingTop: 12, borderTop: "1px solid #ccc", fontSize: "8pt" }}>
+              <div><div style={{ borderBottom: "1px solid black", height: 28, marginBottom: 4 }} /><div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}><span>Signature - Lessee</span><span>Date</span></div></div>
+              <div><div style={{ borderBottom: "1px solid black", height: 28, marginBottom: 4 }} /><div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}><span>Signature - Lessor</span><span>Date</span></div></div>
+            </div>
+          </div>
+
+        </div>
+      )}
+
       {/* ── Global Compact Print Styles ── */}
       <style>{`
         @media print {
-          /* Setup page margins and size */
           @page {
             size: letter;
-            margin: 0.3in 0.4in;
+            margin: 0.25in 0.35in;
           }
-          
-          /* Hide non-printable elements cleanly without affecting layout flex rows */
-          aside, 
+
+          /* When printing blank-all, hide the normal app UI entirely */
+          body.printing-blank-all > div > div:not(#blank-all-print) {
+            display: none !important;
+          }
+
+          /* Normal export: hide UI chrome */
+          aside,
           .print\\:hidden,
           form,
           select,
@@ -1406,14 +1765,13 @@ export default function Home() {
           .grid-cols-1.sm\\:grid-cols-3.gap-4 {
             display: none !important;
           }
-          
-          /* Force light theme colors on print */
+
           body, .min-h-screen {
             background: white !important;
             color: black !important;
             display: block !important;
           }
-          
+
           main {
             background: white !important;
             border: none !important;
@@ -1421,31 +1779,45 @@ export default function Home() {
             padding: 0 !important;
             margin: 0 !important;
           }
-          
-          /* Ensure individual charge list rows and checklist rows stay visible */
+
           .flex.items-center.justify-between,
           .flex.items-start.gap-3 {
             display: flex !important;
           }
-          
-          /* Tighten spacing for compact printing */
-          h1, h2, h3, p, li, tr, td {
+
+          /* Tighten spacing for compact single-page printing */
+          h1, h2, h3, p, li, tr, td, th {
             margin: 0 !important;
-            padding: 0 !important;
-            line-height: 1.15 !important;
+            line-height: 1.1 !important;
           }
-          
-          /* Non-emergency list layout grid in 2 columns to fit on 2 pages */
+
+          /* Non-emergency list in 2 columns */
           ul.grid {
             display: grid !important;
             grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-            gap: 4px !important;
+            gap: 3px !important;
           }
-          
-          /* Break sections cleanly */
+
+          /* Make Ready: 2-column grid on print */
+          .make-ready-print-grid {
+            display: grid !important;
+            grid-template-columns: 1fr 1fr !important;
+            gap: 6px !important;
+          }
+
           .print\\:break-inside-avoid {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
+          }
+
+          /* Scale down font sizes globally for tighter fit */
+          * {
+            font-size: 7.5pt;
+          }
+
+          /* Blank-all section is always block when printing-blank-all */
+          #blank-all-print {
+            display: block !important;
           }
         }
       `}</style>
