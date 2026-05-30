@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import { 
   Check, Printer, RefreshCw, Plus, Trash2, Calendar, Building, Hash, 
   Flame, Droplets, Zap, ShieldAlert, Paintbrush, ShieldCheck, HelpCircle, 
-  Sparkles, Save, FileText, Menu, X, CheckSquare, PlusCircle, User, Clock, CheckCircle2
+  Sparkles, Save, FileText, Menu, X, CheckSquare, PlusCircle, User, Clock, 
+  CheckCircle2, DollarSign, Edit3, Lock, Eye
 } from "lucide-react";
 
 interface ChecklistItem {
@@ -12,6 +13,17 @@ interface ChecklistItem {
   strongPrefix?: string;
   isCustom?: boolean;
   category?: "fire" | "plumbing" | "electric" | "paint" | "structural" | "general" | "clean" | "hvac" | "lock";
+}
+
+interface ChargeItem {
+  id: string;
+  name: string;
+  price: string; // editable string, e.g. "$75.00" or "80.00 & up" or "N/A"
+}
+
+interface ChargeCategory {
+  category: string;
+  items: ChargeItem[];
 }
 
 interface InspectionRecord {
@@ -23,6 +35,7 @@ interface InspectionRecord {
   checkedTimestamps: Record<string, string>; // Maps itemId -> "Timestamp by ManagerName"
   makeReadyStatus: Record<string, "OK" | "RR" | "CLEAN" | "">; // Maps itemId -> status for Page 2
   preMoveOutStatus: Record<string, { needed: string; date: string; vendor: string; comments: string }>; // For Page 3
+  chargeListPrices: Record<string, string>; // Maps chargeItemId -> custom price override
   lastUpdated: string;
 }
 
@@ -45,14 +58,176 @@ const PROPERTIES_DIRECTORY = [
   { name: "Village Green Apts", units: 64 }
 ];
 
+// Leslie's Default Pricing Numbers (Page 1 & Page 2 of the Charge List PDF)
+const DEFAULT_CHARGE_CATEGORIES: ChargeCategory[] = [
+  {
+    category: "Bathroom Repairs",
+    items: [
+      { id: "c_bath_1", name: "Bathroom Sink", price: "$75.00" },
+      { id: "c_bath_2", name: "Bathroom Sink Faucet", price: "$50.00" },
+      { id: "c_bath_3", name: "Tub & Tile Caulk", price: "$5.00" },
+      { id: "c_bath_4", name: "Toilet Tank", price: "$50.00 & up" },
+      { id: "c_bath_5", name: "Toilet Lid", price: "$35.00 & up" },
+      { id: "c_bath_6", name: "Toilet Bowl", price: "$80.00 & up" },
+      { id: "c_bath_7", name: "Toilet Seat", price: "$30.00" },
+      { id: "c_bath_8", name: "Towel Rack", price: "$20.00" },
+      { id: "c_bath_9", name: "Towel Rank Ends", price: "$8.00" },
+      { id: "c_bath_10", name: "Toilet Tissue Holder", price: "$10.00" },
+      { id: "c_bath_11", name: "Toilet Tissue Roller", price: "$5.00" },
+      { id: "c_bath_12", name: "Ceramic Soap Dish", price: "$40.00 & up" },
+      { id: "c_bath_13", name: "Shower Rod Broken or Bent", price: "$12.00" },
+    ]
+  },
+  {
+    category: "Kitchen & Appliances",
+    items: [
+      { id: "c_kit_1", name: "Counter Tops - per ln. ft.", price: "$85.00 & up" },
+      { id: "c_kit_2", name: "Stove Knobs", price: "$12.00" },
+      { id: "c_kit_3", name: "Stove Reflector Pans", price: "N/A" },
+      { id: "c_kit_4", name: "Stove Broiler Pans", price: "N/A" },
+      { id: "c_kit_5", name: "Stove Gratings", price: "$20.00 & up" },
+      { id: "c_kit_6", name: "Refrigerator Crisper Cover", price: "$40.00 & up" },
+      { id: "c_kit_7", name: "Ice Tray", price: "N/A" },
+      { id: "c_kit_8", name: "Refrigerator Light", price: "$6.50" },
+      { id: "c_kit_9", name: "Misuse of Refrigerator", price: "$400.00" },
+      { id: "c_kit_10", name: "Garbage Disposal Replace", price: "$75.00" },
+      { id: "c_kit_11", name: "Cabinet Door", price: "$55.00 & up" },
+    ]
+  },
+  {
+    category: "Doors & Trim",
+    items: [
+      { id: "c_door_1", name: "Exterior Doors", price: "To be determined" },
+      { id: "c_door_2", name: "Door Jams", price: "$95.00" },
+      { id: "c_door_3", name: "Thresholds", price: "$40.00 & up" },
+      { id: "c_door_4", name: "Caulk", price: "$15.00 & up" },
+      { id: "c_door_5", name: "Door Trim", price: "$35.00 & up" },
+      { id: "c_door_6", name: "Dry Wall Screws", price: "$4.00" },
+      { id: "c_door_7", name: "Labor to Paint Doors", price: "$60.00" },
+      { id: "c_door_8", name: "Interior Door & Frame", price: "$50.00 & up" },
+      { id: "c_door_9", name: "Door & Frame (Paint)", price: "$45.00" },
+      { id: "c_door_10", name: "Privacy Door Knob", price: "$35.00" },
+      { id: "c_door_11", name: "Passage Door Knob", price: "$25.00" },
+      { id: "c_door_12", name: "Lost Keys (Door)", price: "$60.00" },
+      { id: "c_door_13", name: "Replace Mailbox Lock", price: "$25.00" },
+    ]
+  },
+  {
+    category: "Sheetrock Repairs (Painting Not Included)",
+    items: [
+      { id: "c_sr_1", name: "WALLS: 6\"X6\"", price: "$45.00" },
+      { id: "c_sr_2", name: "WALLS: 1'X1'", price: "$85.00" },
+      { id: "c_sr_3", name: "WALLS: 2'X2'", price: "$125.00" },
+      { id: "c_sr_4", name: "WALLS: 3'X3'", price: "$185.00" },
+      { id: "c_sr_5", name: "CEILING: 6\"X6\"", price: "$65.00" },
+      { id: "c_sr_6", name: "CEILING: 1'X1'", price: "$100.00" },
+      { id: "c_sr_7", name: "CEILING: 2'X2'", price: "$145.00" },
+      { id: "c_sr_8", name: "CEILING: 3'X3'", price: "$200.00" },
+      { id: "c_sr_9", name: "Writing on Walls (per sq. ft.)", price: "$8.00" },
+    ]
+  },
+  {
+    category: "Electrical & Lighting",
+    items: [
+      { id: "c_elec_1", name: "Outside Light Fixture", price: "$40.00" },
+      { id: "c_elec_2", name: "Outside Light Globe", price: "$7.00" },
+      { id: "c_elec_3", name: "Hall Fixture", price: "$20.00 & up" },
+      { id: "c_elec_4", name: "Hall Fixture Globe", price: "$15.00" },
+      { id: "c_elec_5", name: "Dining Room Fixture", price: "$35.00 & up" },
+      { id: "c_elec_6", name: "Dining Room Globe", price: "$20.00" },
+      { id: "c_elec_7", name: "Kitchen Fixture", price: "$50.00 & up" },
+      { id: "c_elec_8", name: "Kitchen Fixture Globe", price: "$20.00" },
+      { id: "c_elec_9", name: "Receptacles", price: "$20.00" },
+      { id: "c_elec_10", name: "Smoke Alarm", price: "$40.00 & up" },
+      { id: "c_elec_11", name: "Smoke Alarm Battery", price: "$3.75" },
+      { id: "c_elec_12", name: "Missing or Burnt out Light Bulbs", price: "$6.00" },
+      { id: "c_elec_13", name: "Replacing Missing Light Bulbs (each)", price: "$6.00 each" },
+      { id: "c_elec_14", name: "Broken Thermostat", price: "$40.00" },
+    ]
+  },
+  {
+    category: "Paint & Consumables",
+    items: [
+      { id: "c_paint_1", name: "White Semi-Gloss (Per Gallon)", price: "$47.00" },
+      { id: "c_paint_2", name: "White Ceiling Paint (Per Gallon)", price: "$47.00" },
+      { id: "c_paint_3", name: "Kiltz (Stain Remover) (Per Can)", price: "$20.00 per can" },
+      { id: "c_paint_4", name: "Labor Charge Per Hour", price: "$100.00" },
+    ]
+  },
+  {
+    category: "General Maintenance & Unclogging",
+    items: [
+      { id: "c_maint_1", name: "Base Board Per Foot", price: "$.95" },
+      { id: "c_maint_2", name: "Window Glass", price: "To be determined" },
+      { id: "c_maint_3", name: "Changing Lock", price: "$60.00" },
+      { id: "c_maint_4", name: "Unclog Toilet", price: "$50.00" },
+      { id: "c_maint_5", name: "Unclog Bathroom Sink", price: "$30.00" },
+      { id: "c_maint_6", name: "Unclog Kitchen Sink", price: "$30.00" },
+      { id: "c_maint_7", name: "Installing Locks w/o permission", price: "$75.00" },
+      { id: "c_maint_8", name: "Fire Extinguisher", price: "$55.00" },
+      { id: "c_maint_9", name: "Window Screens", price: "$35.00 & up" },
+      { id: "c_maint_10", name: "Damaged Drapes/Blinds", price: "$25.00 & up" },
+      { id: "c_maint_11", name: "Damaged Rods", price: "N/A" },
+      { id: "c_maint_12", name: "A/C Vents & Filters (Dirty)", price: "$10.00" },
+      { id: "c_maint_13", name: "Carpet Torn or Soiled (per sq. ft.)", price: "N/A" },
+    ]
+  },
+  {
+    category: "Violations & Fines",
+    items: [
+      { id: "c_fine_1", name: "Parking on Grass", price: "$75.00" },
+      { id: "c_fine_2", name: "Parking in Fire Lanes", price: "$75.00" },
+      { id: "c_fine_3", name: "Parking in \"No Parking\"", price: "$75.00" },
+      { id: "c_fine_4", name: "Failure to Pay for Repairs in 30 Days", price: "$75.00" },
+      { id: "c_fine_5", name: "Spray Violations", price: "N/A" },
+    ]
+  },
+  {
+    category: "Patio & Glass",
+    items: [
+      { id: "c_glass_1", name: "Broken Glass (Patio)", price: "$210.00 & Up" },
+      { id: "c_glass_2", name: "Single Pane 34X76", price: "$260.00" },
+      { id: "c_glass_3", name: "Double Pane 34X76", price: "$385.00" },
+    ]
+  },
+  {
+    category: "Cleaning Fees",
+    items: [
+      { id: "c_clean_1", name: "General Cleaning: 1 bdr", price: "$145.00" },
+      { id: "c_clean_2", name: "General Cleaning: 2 bdr", price: "$165.00" },
+      { id: "c_clean_3", name: "General Cleaning: 3 bdr", price: "$185.00" },
+      { id: "c_clean_4", name: "General Cleaning: 4 bdr", price: "$200.00" },
+      { id: "c_clean_5", name: "Refrigerator Cleaning", price: "$75.00" },
+      { id: "c_clean_6", name: "Cleaning Range, Oven or Oven Hood", price: "$75.00" },
+      { id: "c_clean_7", name: "Carrying Out Trash", price: "$25.00 and up" },
+      { id: "c_clean_8", name: "Vacuum and Steam Clean Carpets", price: "$50.00 & up" },
+      { id: "c_clean_9", name: "Cleaning Cabinets and Closets", price: "$25.00" },
+      { id: "c_clean_10", name: "Cleaning Tub, Face Basin Sink or Commode", price: "$50.00" },
+    ]
+  },
+  {
+    category: "Administrative & Keys",
+    items: [
+      { id: "c_admin_1", name: "Mail Box Key", price: "$25.00" },
+      { id: "c_admin_2", name: "Keys (not returned)", price: "$60.00 each" },
+      { id: "c_admin_3", name: "Per Gate Card", price: "N/A" },
+      { id: "c_admin_4", name: "Per Gate Keys", price: "N/A" },
+      { id: "c_admin_5", name: "Gate Repairs – Resident’s Damage", price: "Full Charge of Repair" },
+      { id: "c_admin_6", name: "Late Charge: Paying After 3rd", price: "$150.00" },
+      { id: "c_admin_7", name: "Late Charge: Due For Each Day After 4th", price: "$15" },
+      { id: "c_admin_8", name: "Eviction Filing Charges", price: "$TBD (+ $90 per additional adult)" },
+    ]
+  }
+];
+
 export default function Home() {
   // ── Tab Management ──
-  const [activeTab, setActiveRecordTab] = useState<"hqs" | "make_ready" | "pre_move_out">("hqs");
+  const [activeTab, setActiveRecordTab] = useState<"hqs" | "make_ready" | "pre_move_out" | "charge_list">("hqs");
 
   // ── State for multiple records sidebar ──
   const [records, setInspectionRecords] = useState<InspectionRecord[]>(() => {
     try {
-      const saved = localStorage.getItem("hqs_all_records_v2");
+      const saved = localStorage.getItem("hqs_all_records_v3");
       return saved ? JSON.parse(saved) : [];
     } catch (e) {
       console.error("Failed to load records list:", e);
@@ -61,7 +236,7 @@ export default function Home() {
   });
 
   const [activeRecordId, setActiveRecordId] = useState<string>(() => {
-    return localStorage.getItem("hqs_active_record_id_v2") || "default";
+    return localStorage.getItem("hqs_active_record_id_v3") || "default";
   });
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -69,11 +244,12 @@ export default function Home() {
   // ── State of Active Inspection ──
   const [building, setBuilding] = useState(PROPERTIES_DIRECTORY[0].name);
   const [unit, setUnit] = useState("1");
-  const [managerName, setManagerName] = useState("");
+  const [managerName, setManagerName] = useState("Leslie"); // Pre-filled with Leslie
   const [customItems, setCustomItems] = useState<ChecklistItem[]>([]);
   const [checkedTimestamps, setCheckedTimestamps] = useState<Record<string, string>>({});
   const [makeReadyStatus, setMakeReadyStatus] = useState<Record<string, "OK" | "RR" | "CLEAN" | "">>({});
   const [preMoveOutStatus, setPreMoveOutStatus] = useState<Record<string, { needed: string; date: string; vendor: string; comments: string }>>({});
+  const [chargeListPrices, setChargeListPrices] = useState<Record<string, string>>({});
   const [newCustomText, setNewCustomText] = useState("");
 
   // Auto-generate unit numbers dropdown list based on selected building
@@ -125,18 +301,20 @@ export default function Home() {
   // ── Load Active Record ──
   useEffect(() => {
     if (activeRecordId === "default") {
-      setBuilding(localStorage.getItem("hqs_building_v2") || PROPERTIES_DIRECTORY[0].name);
-      setUnit(localStorage.getItem("hqs_unit_v2") || "1");
-      setManagerName(localStorage.getItem("hqs_manager_name_v2") || "");
+      setBuilding(localStorage.getItem("hqs_building_v3") || PROPERTIES_DIRECTORY[0].name);
+      setUnit(localStorage.getItem("hqs_unit_v3") || "1");
+      setManagerName(localStorage.getItem("hqs_manager_name_v3") || "Leslie");
       try {
-        const savedCustom = localStorage.getItem("hqs_custom_items_v2");
+        const savedCustom = localStorage.getItem("hqs_custom_items_v3");
         setCustomItems(savedCustom ? JSON.parse(savedCustom) : []);
-        const savedChecked = localStorage.getItem("hqs_checked_timestamps_v2");
+        const savedChecked = localStorage.getItem("hqs_checked_timestamps_v3");
         setCheckedTimestamps(savedChecked ? JSON.parse(savedChecked) : {});
-        const savedMakeReady = localStorage.getItem("hqs_makeready_status_v2");
+        const savedMakeReady = localStorage.getItem("hqs_makeready_status_v3");
         setMakeReadyStatus(savedMakeReady ? JSON.parse(savedMakeReady) : {});
-        const savedPreMoveOut = localStorage.getItem("hqs_premoveout_status_v2");
+        const savedPreMoveOut = localStorage.getItem("hqs_premoveout_status_v3");
         setPreMoveOutStatus(savedPreMoveOut ? JSON.parse(savedPreMoveOut) : {});
+        const savedPrices = localStorage.getItem("hqs_chargelist_prices_v3");
+        setChargeListPrices(savedPrices ? JSON.parse(savedPrices) : {});
       } catch (e) {
         console.error("Error loading default record:", e);
       }
@@ -145,11 +323,12 @@ export default function Home() {
       if (active) {
         setBuilding(active.building);
         setUnit(active.unit);
-        setManagerName(active.managerName || "");
+        setManagerName(active.managerName || "Leslie");
         setCustomItems(active.customItems || []);
         setCheckedTimestamps(active.checkedTimestamps || {});
         setMakeReadyStatus(active.makeReadyStatus || {});
         setPreMoveOutStatus(active.preMoveOutStatus || {});
+        setChargeListPrices(active.chargeListPrices || {});
       }
     }
   }, [activeRecordId]);
@@ -157,13 +336,14 @@ export default function Home() {
   // ── Auto-Save Active Record to LocalStorage ──
   useEffect(() => {
     if (activeRecordId === "default") {
-      localStorage.setItem("hqs_building_v2", building);
-      localStorage.setItem("hqs_unit_v2", unit);
-      localStorage.setItem("hqs_manager_name_v2", managerName);
-      localStorage.setItem("hqs_custom_items_v2", JSON.stringify(customItems));
-      localStorage.setItem("hqs_checked_timestamps_v2", JSON.stringify(checkedTimestamps));
-      localStorage.setItem("hqs_makeready_status_v2", JSON.stringify(makeReadyStatus));
-      localStorage.setItem("hqs_premoveout_status_v2", JSON.stringify(preMoveOutStatus));
+      localStorage.setItem("hqs_building_v3", building);
+      localStorage.setItem("hqs_unit_v3", unit);
+      localStorage.setItem("hqs_manager_name_v3", managerName);
+      localStorage.setItem("hqs_custom_items_v3", JSON.stringify(customItems));
+      localStorage.setItem("hqs_checked_timestamps_v3", JSON.stringify(checkedTimestamps));
+      localStorage.setItem("hqs_makeready_status_v3", JSON.stringify(makeReadyStatus));
+      localStorage.setItem("hqs_premoveout_status_v3", JSON.stringify(preMoveOutStatus));
+      localStorage.setItem("hqs_chargelist_prices_v3", JSON.stringify(chargeListPrices));
     } else {
       setInspectionRecords(prev => {
         const updated = prev.map(r => {
@@ -177,25 +357,26 @@ export default function Home() {
               checkedTimestamps,
               makeReadyStatus,
               preMoveOutStatus,
+              chargeListPrices,
               lastUpdated: new Date().toLocaleString()
             };
           }
           return r;
         });
-        localStorage.setItem("hqs_all_records_v2", JSON.stringify(updated));
+        localStorage.setItem("hqs_all_records_v3", JSON.stringify(updated));
         return updated;
       });
     }
-  }, [building, unit, managerName, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, activeRecordId]);
+  }, [building, unit, managerName, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, chargeListPrices, activeRecordId]);
 
   // Save records list
   useEffect(() => {
-    localStorage.setItem("hqs_all_records_v2", JSON.stringify(records));
+    localStorage.setItem("hqs_all_records_v3", JSON.stringify(records));
   }, [records]);
 
   // Save active record ID
   useEffect(() => {
-    localStorage.setItem("hqs_active_record_id_v2", activeRecordId);
+    localStorage.setItem("hqs_active_record_id_v3", activeRecordId);
   }, [activeRecordId]);
 
   // ── Actions ──
@@ -270,6 +451,13 @@ export default function Home() {
     });
   };
 
+  const handlePriceChange = (itemId: string, newPrice: string) => {
+    setChargeListPrices((prev) => ({
+      ...prev,
+      [itemId]: newPrice
+    }));
+  };
+
   const addCustomItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustomText.trim()) return;
@@ -304,6 +492,7 @@ export default function Home() {
       checkedTimestamps: {},
       makeReadyStatus: {},
       preMoveOutStatus: {},
+      chargeListPrices: {},
       lastUpdated: new Date().toLocaleString()
     };
     setInspectionRecords(prev => [newRecord, ...prev]);
@@ -329,6 +518,7 @@ export default function Home() {
       setCheckedTimestamps({});
       setMakeReadyStatus({});
       setPreMoveOutStatus({});
+      setChargeListPrices({});
     }
   };
 
@@ -433,12 +623,14 @@ export default function Home() {
   const totalItemsCount = 
     activeTab === "hqs" ? (hqsEmergencyItems.length + hqsNonEmergencyItems.length + customItems.length) :
     activeTab === "make_ready" ? makeReadyItems.reduce((acc, cat) => acc + cat.items.length, 0) :
-    preMoveOutItems.length;
+    activeTab === "pre_move_out" ? preMoveOutItems.length :
+    DEFAULT_CHARGE_CATEGORIES.reduce((acc, cat) => acc + cat.items.length, 0);
 
   const completedItemsCount = 
     activeTab === "hqs" ? Object.keys(checkedTimestamps).filter(k => k.startsWith("e") || k.startsWith("ne") || k.startsWith("custom")).length :
     activeTab === "make_ready" ? Object.keys(makeReadyStatus).filter(k => makeReadyStatus[k] !== "").length :
-    Object.keys(preMoveOutStatus).filter(k => preMoveOutStatus[k]?.needed !== "").length;
+    activeTab === "pre_move_out" ? Object.keys(preMoveOutStatus).filter(k => preMoveOutStatus[k]?.needed !== "").length :
+    Object.keys(chargeListPrices).length; // custom overridden price count for charge list
 
   const progressPercent = totalItemsCount > 0 ? Math.round((completedItemsCount / totalItemsCount) * 100) : 0;
 
@@ -487,7 +679,7 @@ export default function Home() {
               {building || "Active Inspection"}
             </div>
             <div className="text-[10px] text-slate-500 mt-1">
-              Unit: {unit || "Not Specified"}
+              Unit: {unit || "Not Specified"} | Mgr: {managerName || "Leslie"}
             </div>
           </div>
 
@@ -524,7 +716,7 @@ export default function Home() {
       </aside>
 
       {/* ── Main Content Area ── */}
-      <div className="flex-grow min-h-screen overflow-y-auto px-4 py-8 sm:py-12 print:p-0">
+      <div className="flex-grow min-h-screen overflow-y-auto px-4 py-8 sm:py-12 print:p-0 print:bg-white">
         
         {/* Mobile Header bar */}
         <div className="max-w-[820px] mx-auto flex items-center justify-between mb-6 md:hidden print:hidden">
@@ -541,7 +733,7 @@ export default function Home() {
         </div>
 
         {/* ── Header ── */}
-        <header className="text-center mb-8 print:mb-6">
+        <header className="text-center mb-8 print:mb-4">
           <a
             href="https://www.apartmentcorp.com"
             target="_blank"
@@ -551,110 +743,114 @@ export default function Home() {
             <img
               src="/manus-storage/AptCorpShimmer_refined_e40dbe01.gif"
               alt="ApartmentCorp"
-              className="h-20 sm:h-24 w-auto filter drop-shadow-[0_2px_10px_rgba(255,255,255,0.15)] drop-shadow-[0_8px_24px_rgba(0,0,0,0.7)] print:h-[65pt] print:grayscale print:contrast-125"
+              className="h-16 sm:h-20 w-auto filter drop-shadow-[0_2px_10px_rgba(255,255,255,0.15)] drop-shadow-[0_8px_24px_rgba(0,0,0,0.7)] print:h-[45pt] print:grayscale print:contrast-125"
             />
           </a>
-          <h1 className="mt-4 text-xl sm:text-2xl font-bold tracking-wider uppercase text-[#e8f0ff] drop-shadow-[0_2px_12px_rgba(50,120,255,0.4)] print:text-black print:shadow-none print:text-[14pt] print:mt-4">
+          <h1 className="mt-2 text-lg sm:text-xl font-bold tracking-wider uppercase text-[#e8f0ff] drop-shadow-[0_2px_12px_rgba(50,120,255,0.4)] print:text-black print:shadow-none print:text-[12pt] print:mt-2">
             Inspector Operations Suite
           </h1>
-          <div className="w-16 h-[3px] bg-gradient-to-r from-blue-600 via-blue-400 to-blue-600 rounded-full mx-auto mt-3 print:bg-blue-700 print:w-[50pt] print:h-[2px]" />
+          <div className="w-12 h-[2px] bg-gradient-to-r from-blue-600 via-blue-400 to-blue-600 rounded-full mx-auto mt-2 print:bg-blue-700 print:w-[40pt] print:h-[1.5px]" />
         </header>
 
-        {/* ── Three-Button Tab Navigation (Page Titles) ── */}
-        <div className="max-w-[820px] mx-auto mb-6 flex flex-col sm:flex-row gap-2 bg-slate-950/45 border border-white/8 p-1.5 rounded-xl print:hidden">
+        {/* ── Four-Button Tab Navigation ── */}
+        <div className="max-w-[820px] mx-auto mb-6 grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/45 border border-white/8 p-1.5 rounded-xl print:hidden">
           <button
             onClick={() => setActiveRecordTab("hqs")}
-            className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold uppercase tracking-wider transition-all duration-150 ${
+            className={`py-2 px-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all duration-150 ${
               activeTab === "hqs" 
                 ? "bg-blue-600 text-white shadow-lg shadow-blue-950/40" 
                 : "text-slate-400 hover:text-white hover:bg-white/5"
             }`}
           >
-            HQS Fail Inspections Checklist
+            HQS Checklist
           </button>
           <button
             onClick={() => setActiveRecordTab("make_ready")}
-            className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold uppercase tracking-wider transition-all duration-150 ${
+            className={`py-2 px-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all duration-150 ${
               activeTab === "make_ready" 
                 ? "bg-blue-600 text-white shadow-lg shadow-blue-950/40" 
                 : "text-slate-400 hover:text-white hover:bg-white/5"
             }`}
           >
-            Make Ready Checklist
+            Make Ready
           </button>
           <button
             onClick={() => setActiveRecordTab("pre_move_out")}
-            className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold uppercase tracking-wider transition-all duration-150 ${
+            className={`py-2 px-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all duration-150 ${
               activeTab === "pre_move_out" 
                 ? "bg-blue-600 text-white shadow-lg shadow-blue-950/40" 
                 : "text-slate-400 hover:text-white hover:bg-white/5"
             }`}
           >
-            Pre-Move-Out/Scheduling Inspection
+            Pre-Move-Out
+          </button>
+          <button
+            onClick={() => setActiveRecordTab("charge_list")}
+            className={`py-2 px-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all duration-150 flex items-center justify-center gap-1 ${
+              activeTab === "charge_list" 
+                ? "bg-blue-600 text-white shadow-lg shadow-blue-950/40" 
+                : "text-slate-400 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <DollarSign className="h-3 w-3" />
+            Charge List
           </button>
         </div>
 
         {/* ── Action Buttons (Top Bar) ── */}
-        <div className="max-w-[820px] mx-auto mb-5 flex justify-between items-center gap-3 print:hidden">
-          <div className="text-[10px] sm:text-xs text-blue-300/50 font-medium">
-            Progress is automatically saved as you click
+        <div className="max-w-[820px] mx-auto mb-4 flex justify-between items-center gap-3 print:hidden">
+          <div className="text-[10px] text-blue-300/50 font-medium">
+            Progress is automatically saved. Overridden prices will save to local storage.
           </div>
           <div className="flex gap-2">
             <Button
               variant="outline"
               onClick={resetAll}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] border-red-500/30 hover:border-red-500/60 text-red-300 hover:text-white bg-red-950/10 hover:bg-red-900/20 transition-all"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] border-red-500/30 hover:border-red-500/60 text-red-300 hover:text-white bg-red-950/10 hover:bg-red-900/20 transition-all"
             >
               <RefreshCw className="h-3 w-3" />
-              Reset Record
+              Reset All
             </Button>
             <Button
               onClick={() => window.print()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-400/45 bg-blue-600/18 text-blue-300 hover:bg-blue-600/32 hover:border-blue-400 hover:shadow-[0_0_14px_rgba(96,165,250,0.25)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[11px]"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-400/45 bg-blue-600/18 text-blue-300 hover:bg-blue-600/32 hover:border-blue-400 hover:shadow-[0_0_14px_rgba(96,165,250,0.25)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
             >
               <Printer className="h-3 w-3" />
-              Export PDF
+              Export 2-Page PDF
             </Button>
           </div>
         </div>
 
         {/* ── Card Wrapper ── */}
-        <main className="max-w-[820px] mx-auto bg-white/4 border border-white/9 rounded-2xl p-5 sm:p-8 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.5)] inset-shadow-[0_1px_0_rgba(255,255,255,0.08)] print:bg-white print:border print:border-gray-300 print:rounded-lg print:shadow-none print:p-6">
+        <main className="max-w-[820px] mx-auto bg-white/4 border border-white/9 rounded-2xl p-4 sm:p-6 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.5)] print:bg-white print:border-none print:shadow-none print:p-0">
           
           {/* Print Metadata Display (Only shown on PDF print) */}
-          <div className="hidden print:block mb-6 pb-4 border-b border-gray-300">
-            <table className="w-full text-[10pt]">
+          <div className="hidden print:block mb-4 pb-3 border-b border-gray-300">
+            <table className="w-full text-[8pt] leading-tight">
               <tbody>
                 <tr>
-                  <td className="font-bold py-1 w-1/3">Building / Address:</td>
-                  <td className="py-1 border-b border-gray-200">{building}</td>
+                  <td className="font-bold w-1/4">Building / Address:</td>
+                  <td className="border-b border-gray-200">{building}</td>
+                  <td className="font-bold pl-4 w-1/4">Inspector / Manager:</td>
+                  <td className="border-b border-gray-200">{managerName || "Leslie"}</td>
                 </tr>
                 <tr>
-                  <td className="font-bold py-1">Unit Number:</td>
-                  <td className="py-1 border-b border-gray-200">{unit}</td>
-                </tr>
-                <tr>
-                  <td className="font-bold py-1">Inspector / Manager Name:</td>
-                  <td className="py-1 border-b border-gray-200">{managerName || "_________________"}</td>
-                </tr>
-                <tr>
-                  <td className="font-bold py-1">Inspection Type:</td>
-                  <td className="py-1 border-b border-gray-200">
+                  <td className="font-bold pt-1">Unit Number:</td>
+                  <td className="pt-1 border-b border-gray-200">Unit {unit}</td>
+                  <td className="font-bold pl-4 pt-1">Document Type:</td>
+                  <td className="pt-1 border-b border-gray-200">
                     {activeTab === "hqs" ? "HQS Fail Inspections Checklist" :
                      activeTab === "make_ready" ? "Make Ready Checklist" :
-                     "Pre-Move-Out/Scheduling Inspection"}
+                     activeTab === "pre_move_out" ? "Pre-Move-Out/Scheduling Inspection" :
+                     "REPAIR / REPLACEMENT / CLEANING CHARGE LIST"}
                   </td>
-                </tr>
-                <tr>
-                  <td className="font-bold py-1">Progress:</td>
-                  <td className="py-1 border-b border-gray-200">{completedItemsCount} / {totalItemsCount} Completed ({progressPercent}%)</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           {/* ── Metadata / Location Inputs with Building & Unit Dropdowns ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 pb-5 border-b border-white/8 print:hidden">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5 pb-4 border-b border-white/8 print:hidden">
             <div className="relative">
               <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
                 Select Building
@@ -667,11 +863,11 @@ export default function Home() {
                     setBuilding(e.target.value);
                     setUnit("1"); // Reset unit selection when building changes
                   }}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-950/60 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer"
+                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/60 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer"
                 >
                   {PROPERTIES_DIRECTORY.map((p) => (
                     <option key={p.name} value={p.name} className="bg-slate-950 text-white">
-                      {p.name} ({p.units} Units)
+                      {p.name}
                     </option>
                   ))}
                 </select>
@@ -687,7 +883,7 @@ export default function Home() {
                 <select
                   value={unit}
                   onChange={(e) => setUnit(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-950/60 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer"
+                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/60 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer"
                 >
                   {unitOptions.map((opt) => (
                     <option key={opt} value={opt} className="bg-slate-950 text-white">
@@ -708,7 +904,7 @@ export default function Home() {
                   type="text"
                   value={managerName}
                   onChange={(e) => setManagerName(e.target.value)}
-                  placeholder="e.g. Brandon Rose"
+                  placeholder="e.g. Leslie"
                   className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
                 />
               </div>
@@ -716,20 +912,18 @@ export default function Home() {
           </div>
 
           {/* ── Sleek Progress Bar ── */}
-          <div className="mb-6 bg-slate-950/30 border border-white/5 rounded-xl p-4 print:border-gray-200 print:mb-6 print:p-3">
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300/80 print:text-gray-800">
-                {activeTab === "hqs" ? "HQS Fail Progress" :
-                 activeTab === "make_ready" ? "Make Ready Progress" :
-                 "Pre-Move-Out Progress"}
+          <div className="mb-5 bg-slate-950/30 border border-white/5 rounded-xl p-3.5 print:hidden">
+            <div className="flex justify-between items-center mb-1.5">
+              <span className="text-[9px] font-bold uppercase tracking-wider text-blue-300/80">
+                Current Progress
               </span>
-              <span className="text-xs font-extrabold text-blue-400 print:text-black">
+              <span className="text-xs font-extrabold text-blue-400">
                 {completedItemsCount} / {totalItemsCount} Completed ({progressPercent}%)
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-900/60 rounded-full overflow-hidden border border-white/5 print:border-gray-300 print:bg-gray-100">
+            <div className="w-full h-1.5 bg-slate-900/60 rounded-full overflow-hidden border border-white/5">
               <div
-                className="h-full bg-gradient-to-r from-blue-600 via-blue-400 to-emerald-400 rounded-full transition-all duration-500 ease-out print:bg-gray-700"
+                className="h-full bg-gradient-to-r from-blue-600 via-blue-400 to-emerald-400 rounded-full transition-all duration-500 ease-out"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -737,9 +931,9 @@ export default function Home() {
 
           {/* ── TAB 1: HQS FAIL CHECKLIST ── */}
           {activeTab === "hqs" && (
-            <div>
+            <div className="print:text-black">
               {/* Add Custom Item Form */}
-              <form onSubmit={addCustomItem} className="mb-6 flex gap-2 print:hidden">
+              <form onSubmit={addCustomItem} className="mb-4 flex gap-2 print:hidden">
                 <input
                   type="text"
                   value={newCustomText}
@@ -752,18 +946,18 @@ export default function Home() {
                   className="flex items-center gap-1.5 px-4 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-all"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Add Item
+                  Add
                 </Button>
               </form>
 
               {/* Emergency Section */}
-              <section className="mb-8">
-                <div className="inline-flex items-center gap-2 text-[0.72rem] font-bold tracking-widest uppercase px-3 py-1 rounded-full mb-3 bg-gradient-to-r from-red-600/25 to-red-600/12 border border-red-500/40 text-red-300 print:bg-red-50 print:border-red-400 print:text-red-700 print:rounded-md print:px-3 print:py-1 print:text-[7.5pt]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 shadow-[0_0_6px_#ef4444] print:shadow-none" />
+              <section className="mb-4 print:mb-2">
+                <div className="inline-flex items-center gap-2 text-[0.65rem] font-bold tracking-widest uppercase px-2.5 py-0.5 rounded-full mb-2 bg-red-600/20 border border-red-500/30 text-red-300 print:bg-white print:border-none print:text-black print:font-bold print:text-[8.5pt] print:p-0 print:mb-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 print:hidden" />
                   24-Hour Emergency Repair Items
                 </div>
 
-                <ul className="flex flex-col gap-2 list-none">
+                <ul className="flex flex-col gap-1.5 list-none print:gap-1">
                   {hqsEmergencyItems.map((item) => {
                     const timestamp = checkedTimestamps[item.id];
                     const isChecked = !!timestamp;
@@ -771,30 +965,30 @@ export default function Home() {
                       <li
                         key={item.id}
                         onClick={() => toggleItem(item.id)}
-                        className={`flex items-start gap-3.5 p-3 px-4 rounded-xl bg-white/3 border border-white/6 cursor-pointer select-none transition-all duration-150 hover:bg-blue-400/8 hover:border-blue-400/20 hover:translate-x-1 print:hover:bg-white print:hover:border-gray-300 print:hover:translate-x-0 print:cursor-default print:bg-white print:border-gray-200 print:rounded-md print:p-3 print:gap-4 print:break-inside-avoid ${
-                          isChecked ? "bg-blue-600/12 border-blue-400/30" : ""
+                        className={`flex items-start gap-3 p-2 px-3 rounded-lg bg-white/2 border border-white/5 cursor-pointer select-none transition-all duration-150 hover:bg-blue-400/5 print:hover:bg-white print:hover:border-gray-300 print:cursor-default print:bg-white print:border-gray-200 print:p-1.5 print:gap-2 print:break-inside-avoid ${
+                          isChecked ? "bg-blue-600/8 border-blue-400/20" : ""
                         }`}
                       >
                         <div
-                          className={`flex-shrink-0 w-6 h-6 rounded-md relative mt-0.5 transition-all duration-200 print:w-[13pt] print:h-[13pt] print:rounded-sm print:bg-white print:border-[1.5px] print:border-gray-600 print:shadow-none ${
+                          className={`flex-shrink-0 w-4 h-4 rounded relative mt-0.5 transition-all duration-200 print:w-[10pt] print:h-[10pt] print:rounded-sm print:bg-white print:border-[1.2px] print:border-gray-700 print:shadow-none ${
                             isChecked
-                              ? "bg-gradient-to-br from-blue-500 to-blue-700 border-blue-400 shadow-[0_0_12px_rgba(96,165,250,0.3)]"
-                              : "bg-gradient-to-br from-[#1e3a6e] to-[#0f2040] border-blue-400/40 shadow-[3px_3px_6px_rgba(0,0,0,0.5),-1px_-1px_3px_rgba(255,255,255,0.06)]"
+                              ? "bg-blue-600 border-blue-400"
+                              : "bg-slate-900 border-blue-400/20"
                           }`}
                         >
-                          <Check className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-100 transition-all duration-200 print:hidden ${isChecked ? "scale-100 opacity-100" : "scale-0 opacity-0"}`} />
+                          {isChecked && <div className="absolute inset-1 bg-black rounded-sm print:bg-gray-700 print:inset-[1.5px]" />}
                         </div>
-                        <div className="flex-grow flex flex-col gap-1">
-                          <div className="flex items-start gap-2">
+                        <div className="flex-grow flex flex-col">
+                          <div className="flex items-start gap-1.5">
                             <span className="mt-0.5 print:hidden">{getCategoryIcon(item.category)}</span>
-                            <span className={`text-[0.88rem] leading-relaxed text-[#c7d8f5] transition-all duration-200 print:text-black print:text-[9.5pt] print:leading-normal ${isChecked ? "line-through text-blue-300/50" : ""}`}>
-                              {item.strongPrefix && <strong className="text-[#e2ecff] font-semibold mr-1.5 print:text-black">{item.strongPrefix}</strong>}
+                            <span className={`text-xs leading-relaxed text-[#c7d8f5] print:text-black print:text-[8.5pt] print:leading-tight ${isChecked ? "line-through text-blue-300/40" : ""}`}>
+                              {item.strongPrefix && <strong className="text-[#e2ecff] font-semibold mr-1 print:text-black">{item.strongPrefix}</strong>}
                               {item.text}
                             </span>
                           </div>
                           {isChecked && (
-                            <div className="flex items-center gap-1 text-[9px] text-emerald-400/80 font-medium ml-6 print:text-gray-600 print:text-[7.5pt] print:ml-0">
-                              <Clock className="h-2.5 w-2.5" />
+                            <div className="flex items-center gap-1 text-[8px] text-emerald-400/60 ml-5 print:text-gray-500 print:text-[7pt] print:ml-0">
+                              <Clock className="h-2 w-2" />
                               <span>{timestamp}</span>
                             </div>
                           )}
@@ -806,13 +1000,13 @@ export default function Home() {
               </section>
 
               {/* Non-Emergency Section */}
-              <section className={customItems.length > 0 ? "mb-8" : ""}>
-                <div className="inline-flex items-center gap-2 text-[0.72rem] font-bold tracking-widest uppercase px-3 py-1 rounded-full mb-3 bg-gradient-to-r from-blue-600/25 to-blue-600/12 border border-blue-400/35 text-blue-300 print:bg-blue-50 print:border-blue-300 print:text-blue-700 print:rounded-md print:px-3 print:py-1 print:text-[7.5pt]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shadow-[0_0_6px_#60a5fa] print:shadow-none" />
+              <section className="mb-4 print:mb-2">
+                <div className="inline-flex items-center gap-2 text-[0.65rem] font-bold tracking-widest uppercase px-2.5 py-0.5 rounded-full mb-2 bg-blue-600/20 border border-blue-400/25 text-blue-300 print:bg-white print:border-none print:text-black print:font-bold print:text-[8.5pt] print:p-0 print:mb-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400 print:hidden" />
                   Non-Emergency Items
                 </div>
 
-                <ul className="flex flex-col gap-2 list-none">
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 list-none print:grid-cols-1 print:gap-1">
                   {hqsNonEmergencyItems.map((item) => {
                     const timestamp = checkedTimestamps[item.id];
                     const isChecked = !!timestamp;
@@ -820,30 +1014,30 @@ export default function Home() {
                       <li
                         key={item.id}
                         onClick={() => toggleItem(item.id)}
-                        className={`flex items-start gap-3.5 p-3 px-4 rounded-xl bg-white/3 border border-white/6 cursor-pointer select-none transition-all duration-150 hover:bg-blue-400/8 hover:border-blue-400/20 hover:translate-x-1 print:hover:bg-white print:hover:border-gray-300 print:hover:translate-x-0 print:cursor-default print:bg-white print:border-gray-200 print:rounded-md print:p-3 print:gap-4 print:break-inside-avoid ${
-                          isChecked ? "bg-blue-600/12 border-blue-400/30" : ""
+                        className={`flex items-start gap-3 p-2 px-3 rounded-lg bg-white/2 border border-white/5 cursor-pointer select-none transition-all duration-150 hover:bg-blue-400/5 print:hover:bg-white print:hover:border-gray-300 print:cursor-default print:bg-white print:border-gray-200 print:p-1.5 print:gap-2 print:break-inside-avoid ${
+                          isChecked ? "bg-blue-600/8 border-blue-400/20" : ""
                         }`}
                       >
                         <div
-                          className={`flex-shrink-0 w-6 h-6 rounded-md relative mt-0.5 transition-all duration-200 print:w-[13pt] print:h-[13pt] print:rounded-sm print:bg-white print:border-[1.5px] print:border-gray-600 print:shadow-none ${
+                          className={`flex-shrink-0 w-4 h-4 rounded relative mt-0.5 transition-all duration-200 print:w-[10pt] print:h-[10pt] print:rounded-sm print:bg-white print:border-[1.2px] print:border-gray-700 print:shadow-none ${
                             isChecked
-                              ? "bg-gradient-to-br from-blue-500 to-blue-700 border-blue-400 shadow-[0_0_12px_rgba(96,165,250,0.3)]"
-                              : "bg-gradient-to-br from-[#1e3a6e] to-[#0f2040] border-blue-400/40 shadow-[3px_3px_6px_rgba(0,0,0,0.5),-1px_-1px_3px_rgba(255,255,255,0.06)]"
+                              ? "bg-blue-600 border-blue-400"
+                              : "bg-slate-900 border-blue-400/20"
                           }`}
                         >
-                          <Check className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-100 transition-all duration-200 print:hidden ${isChecked ? "scale-100 opacity-100" : "scale-0 opacity-0"}`} />
+                          {isChecked && <div className="absolute inset-1 bg-black rounded-sm print:bg-gray-700 print:inset-[1.5px]" />}
                         </div>
-                        <div className="flex-grow flex flex-col gap-1">
-                          <div className="flex items-start gap-2">
+                        <div className="flex-grow flex flex-col">
+                          <div className="flex items-start gap-1.5">
                             <span className="mt-0.5 print:hidden">{getCategoryIcon(item.category)}</span>
-                            <span className={`text-[0.88rem] leading-relaxed text-[#c7d8f5] transition-all duration-200 print:text-black print:text-[9.5pt] print:leading-normal ${isChecked ? "line-through text-blue-300/50" : ""}`}>
-                              {item.strongPrefix && <strong className="text-[#e2ecff] font-semibold mr-1.5 print:text-black">{item.strongPrefix}</strong>}
+                            <span className={`text-xs leading-relaxed text-[#c7d8f5] print:text-black print:text-[8pt] print:leading-tight ${isChecked ? "line-through text-blue-300/40" : ""}`}>
+                              {item.strongPrefix && <strong className="text-[#e2ecff] font-semibold mr-1 print:text-black">{item.strongPrefix}</strong>}
                               {item.text}
                             </span>
                           </div>
                           {isChecked && (
-                            <div className="flex items-center gap-1 text-[9px] text-emerald-400/80 font-medium ml-6 print:text-gray-600 print:text-[7.5pt] print:ml-0">
-                              <Clock className="h-2.5 w-2.5" />
+                            <div className="flex items-center gap-1 text-[8px] text-emerald-400/60 ml-5 print:text-gray-500 print:text-[7pt] print:ml-0">
+                              <Clock className="h-2 w-2" />
                               <span>{timestamp}</span>
                             </div>
                           )}
@@ -856,13 +1050,13 @@ export default function Home() {
 
               {/* Custom Checklist Section */}
               {customItems.length > 0 && (
-                <section>
-                  <div className="inline-flex items-center gap-2 text-[0.72rem] font-bold tracking-widest uppercase px-3 py-1 rounded-full mb-3 bg-gradient-to-r from-emerald-600/25 to-emerald-600/12 border border-emerald-400/35 text-emerald-300 print:bg-emerald-50 print:border-emerald-300 print:text-emerald-700 print:rounded-md print:px-3 print:py-1 print:text-[7.5pt]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399] print:shadow-none" />
-                    Custom Checklist Items
+                <section className="print:break-inside-avoid">
+                  <div className="inline-flex items-center gap-2 text-[0.65rem] font-bold tracking-widest uppercase px-2.5 py-0.5 rounded-full mb-2 bg-emerald-600/20 border border-emerald-400/25 text-emerald-300 print:bg-white print:border-none print:text-black print:font-bold print:text-[8.5pt] print:p-0 print:mb-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 print:hidden" />
+                    Custom Items
                   </div>
 
-                  <ul className="flex flex-col gap-2 list-none">
+                  <ul className="flex flex-col gap-1.5 list-none print:gap-1">
                     {customItems.map((item) => {
                       const timestamp = checkedTimestamps[item.id];
                       const isChecked = !!timestamp;
@@ -870,38 +1064,38 @@ export default function Home() {
                         <li
                           key={item.id}
                           onClick={() => toggleItem(item.id)}
-                          className={`group flex items-start gap-3.5 p-3 px-4 rounded-xl bg-white/3 border border-white/6 cursor-pointer select-none transition-all duration-150 hover:bg-blue-400/8 hover:border-blue-400/20 hover:translate-x-1 print:hover:bg-white print:hover:border-gray-300 print:hover:translate-x-0 print:cursor-default print:bg-white print:border-gray-200 print:rounded-md print:p-3 print:gap-4 print:break-inside-avoid ${
-                            isChecked ? "bg-blue-600/12 border-blue-400/30" : ""
+                          className={`group flex items-start gap-3 p-2 px-3 rounded-lg bg-white/2 border border-white/5 cursor-pointer select-none transition-all duration-150 hover:bg-blue-400/5 print:hover:bg-white print:hover:border-gray-300 print:cursor-default print:bg-white print:border-gray-200 print:p-1.5 print:gap-2 ${
+                            isChecked ? "bg-blue-600/8 border-blue-400/20" : ""
                           }`}
                         >
                           <div
-                            className={`flex-shrink-0 w-6 h-6 rounded-md relative mt-0.5 transition-all duration-200 print:w-[13pt] print:h-[13pt] print:rounded-sm print:bg-white print:border-[1.5px] print:border-gray-600 print:shadow-none ${
+                            className={`flex-shrink-0 w-4 h-4 rounded relative mt-0.5 transition-all duration-200 print:w-[10pt] print:h-[10pt] print:rounded-sm print:bg-white print:border-[1.2px] print:border-gray-700 print:shadow-none ${
                               isChecked
-                                ? "bg-gradient-to-br from-blue-500 to-blue-700 border-blue-400 shadow-[0_0_12px_rgba(96,165,250,0.3)]"
-                                : "bg-gradient-to-br from-[#1e3a6e] to-[#0f2040] border-blue-400/40 shadow-[3px_3px_6px_rgba(0,0,0,0.5),-1px_-1px_3px_rgba(255,255,255,0.06)]"
+                                ? "bg-blue-600 border-blue-400"
+                                : "bg-slate-900 border-blue-400/20"
                             }`}
                           >
-                            <Check className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-100 transition-all duration-200 print:hidden ${isChecked ? "scale-100 opacity-100" : "scale-0 opacity-0"}`} />
+                            {isChecked && <div className="absolute inset-1 bg-black rounded-sm print:bg-gray-700 print:inset-[1.5px]" />}
                           </div>
-                          <div className="flex-grow flex flex-col gap-1">
-                            <div className="flex items-start gap-2">
+                          <div className="flex-grow flex flex-col">
+                            <div className="flex items-start gap-1.5">
                               <span className="mt-0.5 print:hidden">{getCategoryIcon(item.category)}</span>
-                              <span className={`text-[0.88rem] leading-relaxed text-[#c7d8f5] transition-all duration-200 print:text-black print:text-[9.5pt] print:leading-normal ${isChecked ? "line-through text-blue-300/50" : ""}`}>
+                              <span className={`text-xs leading-relaxed text-[#c7d8f5] print:text-black print:text-[8pt] print:leading-tight ${isChecked ? "line-through text-blue-300/40" : ""}`}>
                                 {item.text}
                               </span>
                             </div>
                             {isChecked && (
-                              <div className="flex items-center gap-1 text-[9px] text-emerald-400/80 font-medium ml-6 print:text-gray-600 print:text-[7.5pt] print:ml-0">
-                                <Clock className="h-2.5 w-2.5" />
+                              <div className="flex items-center gap-1 text-[8px] text-emerald-400/60 ml-5 print:text-gray-500 print:text-[7pt] print:ml-0">
+                                <Clock className="h-2 w-2" />
                                 <span>{timestamp}</span>
                               </div>
                             )}
                           </div>
                           <button
                             onClick={(e) => removeCustomItem(item.id, e)}
-                            className="opacity-0 group-hover:opacity-100 text-red-400/70 hover:text-red-400 p-1.5 rounded-md hover:bg-red-500/10 transition-all print:hidden"
+                            className="opacity-0 group-hover:opacity-100 text-red-400/70 hover:text-red-400 p-1 rounded hover:bg-red-500/10 transition-all print:hidden"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3 w-3" />
                           </button>
                         </li>
                       );
@@ -914,17 +1108,17 @@ export default function Home() {
 
           {/* ── TAB 2: MAKE READY CHECKLIST (Page 2) ── */}
           {activeTab === "make_ready" && (
-            <div className="flex flex-col gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 print:grid-cols-1 print:gap-3">
               {makeReadyItems.map((section) => (
-                <section key={section.id} className="bg-slate-950/20 border border-white/5 rounded-xl p-4 sm:p-5 print:bg-white print:border-gray-300 print:p-4 print:break-inside-avoid">
-                  <div className="flex items-center gap-2 mb-3 border-b border-white/10 pb-2 print:border-gray-300">
+                <section key={section.id} className="bg-slate-950/20 border border-white/5 rounded-xl p-3.5 print:bg-white print:border-gray-300 print:p-2.5 print:break-inside-avoid">
+                  <div className="flex items-center gap-1.5 mb-2 border-b border-white/10 pb-1.5 print:border-gray-300">
                     {getCategoryIcon(section.category)}
-                    <h3 className="text-sm font-bold text-white tracking-wider uppercase print:text-black print:text-[10.5pt]">
+                    <h3 className="text-[11px] font-bold text-white tracking-wider uppercase print:text-black print:text-[8.5pt]">
                       {section.title}
                     </h3>
                   </div>
 
-                  <ul className="flex flex-col gap-2.5">
+                  <ul className="flex flex-col gap-1.5">
                     {section.items.map((subItem, index) => {
                       const itemId = `${section.id}_${index}`;
                       const currentStatus = makeReadyStatus[itemId] || "";
@@ -933,29 +1127,29 @@ export default function Home() {
                       return (
                         <li 
                           key={itemId}
-                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2.5 px-3 rounded-lg bg-white/2 border border-white/5 print:bg-white print:border-gray-200 print:flex-row print:p-2"
+                          className="flex items-center justify-between gap-2 p-1.5 px-2 rounded bg-white/2 border border-white/5 print:bg-white print:border-gray-100 print:p-1"
                         >
-                          <div className="flex-grow">
-                            <span className="text-xs sm:text-sm text-slate-200 print:text-black print:text-[9.5pt]">
+                          <div className="flex-grow truncate">
+                            <span className="text-xs text-slate-200 print:text-black print:text-[8pt] truncate block">
                               {subItem}
                             </span>
                             {timestamp && (
-                              <div className="text-[9px] text-emerald-400/70 mt-1 flex items-center gap-1 print:text-gray-500 print:text-[7.5pt]">
-                                <Clock className="h-2.5 w-2.5" />
-                                <span>{timestamp}</span>
+                              <div className="text-[7px] text-emerald-400/60 flex items-center gap-0.5 print:hidden">
+                                <Clock className="h-1.5 w-1.5" />
+                                <span className="truncate">{timestamp}</span>
                               </div>
                             )}
                           </div>
 
                           {/* Status buttons: OK, R/R, CLEAN */}
-                          <div className="flex gap-1.5 print:hidden">
+                          <div className="flex gap-1 flex-shrink-0 print:hidden">
                             <button
                               type="button"
                               onClick={() => handleMakeReadyStatus(itemId, "OK")}
-                              className={`px-3 py-1 rounded text-[10px] font-extrabold tracking-wider transition-all ${
+                              className={`px-2 py-0.5 rounded-[3px] text-[8px] font-extrabold transition-all ${
                                 currentStatus === "OK"
-                                  ? "bg-emerald-600 text-white shadow-md shadow-emerald-950"
-                                  : "bg-slate-900/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200 border border-white/5"
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-slate-900/60 text-slate-400 hover:text-slate-200 border border-white/5"
                               }`}
                             >
                               OK
@@ -963,10 +1157,10 @@ export default function Home() {
                             <button
                               type="button"
                               onClick={() => handleMakeReadyStatus(itemId, "RR")}
-                              className={`px-3 py-1 rounded text-[10px] font-extrabold tracking-wider transition-all ${
+                              className={`px-2 py-0.5 rounded-[3px] text-[8px] font-extrabold transition-all ${
                                 currentStatus === "RR"
-                                  ? "bg-amber-600 text-white shadow-md shadow-amber-950"
-                                  : "bg-slate-900/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200 border border-white/5"
+                                  ? "bg-amber-600 text-white"
+                                  : "bg-slate-900/60 text-slate-400 hover:text-slate-200 border border-white/5"
                               }`}
                             >
                               R/R
@@ -974,26 +1168,26 @@ export default function Home() {
                             <button
                               type="button"
                               onClick={() => handleMakeReadyStatus(itemId, "CLEAN")}
-                              className={`px-3 py-1 rounded text-[10px] font-extrabold tracking-wider transition-all ${
+                              className={`px-2 py-0.5 rounded-[3px] text-[8px] font-extrabold transition-all ${
                                 currentStatus === "CLEAN"
-                                  ? "bg-blue-600 text-white shadow-md shadow-blue-950"
-                                  : "bg-slate-900/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200 border border-white/5"
+                                  ? "bg-blue-600 text-white"
+                                  : "bg-slate-900/60 text-slate-400 hover:text-slate-200 border border-white/5"
                               }`}
                             >
-                              CLEAN
+                              CLN
                             </button>
                           </div>
 
                           {/* Printed Status Indicators */}
-                          <div className="hidden print:flex gap-4 text-[8.5pt]">
-                            <span className="flex items-center gap-1">
-                              <span className={`w-3.5 h-3.5 border border-black rounded-sm inline-block ${currentStatus === "OK" ? "bg-gray-400" : ""}`} /> OK
+                          <div className="hidden print:flex gap-2 text-[7pt] flex-shrink-0">
+                            <span className="flex items-center gap-0.5">
+                              <span className={`w-2.5 h-2.5 border border-black rounded-sm inline-block ${currentStatus === "OK" ? "bg-gray-400" : ""}`} /> OK
                             </span>
-                            <span className="flex items-center gap-1">
-                              <span className={`w-3.5 h-3.5 border border-black rounded-sm inline-block ${currentStatus === "RR" ? "bg-gray-400" : ""}`} /> R/R
+                            <span className="flex items-center gap-0.5">
+                              <span className={`w-2.5 h-2.5 border border-black rounded-sm inline-block ${currentStatus === "RR" ? "bg-gray-400" : ""}`} /> R/R
                             </span>
-                            <span className="flex items-center gap-1">
-                              <span className={`w-3.5 h-3.5 border border-black rounded-sm inline-block ${currentStatus === "CLEAN" ? "bg-gray-400" : ""}`} /> CLEAN
+                            <span className="flex items-center gap-0.5">
+                              <span className={`w-2.5 h-2.5 border border-black rounded-sm inline-block ${currentStatus === "CLEAN" ? "bg-gray-400" : ""}`} /> CLN
                             </span>
                           </div>
                         </li>
@@ -1011,12 +1205,12 @@ export default function Home() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse print:text-black">
                   <thead>
-                    <tr className="border-b border-white/10 text-[10px] font-bold uppercase tracking-wider text-blue-300/80 print:border-gray-400 print:text-black print:text-[8.5pt]">
-                      <th className="py-2.5 w-1/3">Work Needed / Item</th>
-                      <th className="py-2.5 px-2 w-1/6">Status</th>
-                      <th className="py-2.5 px-2 w-1/6">Est. Date</th>
-                      <th className="py-2.5 px-2 w-1/6">Vendor</th>
-                      <th className="py-2.5 px-2 w-1/4">Comments / Description</th>
+                    <tr className="border-b border-white/10 text-[9px] font-bold uppercase tracking-wider text-blue-300/80 print:border-gray-400 print:text-black print:text-[7.5pt]">
+                      <th className="py-2 w-1/3">Work Needed / Item</th>
+                      <th className="py-2 px-1 w-1/6">Status</th>
+                      <th className="py-2 px-1 w-1/6">Est. Date</th>
+                      <th className="py-2 px-1 w-1/6">Vendor</th>
+                      <th className="py-2 px-1 w-1/4">Comments / Description</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1029,27 +1223,27 @@ export default function Home() {
                           key={item.id} 
                           className="border-b border-white/5 hover:bg-white/1 transition-all print:border-gray-200 print:hover:bg-white"
                         >
-                          <td className="py-3 pr-3">
-                            <div className="font-semibold text-xs sm:text-sm text-slate-200 print:text-black print:text-[9pt]">
+                          <td className="py-2 pr-2">
+                            <div className="font-semibold text-xs text-slate-200 print:text-black print:text-[8pt]">
                               {item.label}
                             </div>
-                            <div className="text-[10px] text-slate-500 print:text-gray-600 print:text-[7.5pt]">
+                            <div className="text-[9px] text-slate-500 print:text-gray-600 print:text-[7pt]">
                               {item.desc}
                             </div>
                             {timestamp && (
-                              <div className="text-[8px] text-emerald-400/60 mt-1 flex items-center gap-0.5 print:hidden">
-                                <Clock className="h-2 w-2" />
+                              <div className="text-[7px] text-emerald-400/60 flex items-center gap-0.5 print:hidden">
+                                <Clock className="h-1.5 w-1.5" />
                                 <span>{timestamp}</span>
                               </div>
                             )}
                           </td>
 
                           {/* Work Needed select dropdown */}
-                          <td className="py-3 px-2 print:py-1">
+                          <td className="py-2 px-1 print:py-1">
                             <select
                               value={state.needed}
                               onChange={(e) => handlePreMoveOutChange(item.id, "needed", e.target.value)}
-                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1.5 py-1 text-xs text-white focus:outline-none focus:border-blue-400/50 print:bg-white print:border-gray-300 print:text-black print:text-[8.5pt]"
+                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1 py-0.5 text-[10px] text-white focus:outline-none focus:border-blue-400/50 print:bg-white print:border-gray-300 print:text-black print:text-[7.5pt]"
                             >
                               <option value="" className="bg-slate-950 text-white">None</option>
                               <option value="Touch-up" className="bg-slate-950 text-white">Touch-up</option>
@@ -1061,35 +1255,35 @@ export default function Home() {
                           </td>
 
                           {/* Date input */}
-                          <td className="py-3 px-2 print:py-1">
+                          <td className="py-2 px-1 print:py-1">
                             <input
                               type="text"
                               placeholder="MM/DD"
                               value={state.date}
                               onChange={(e) => handlePreMoveOutChange(item.id, "date", e.target.value)}
-                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1.5 py-1 text-xs text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[8.5pt]"
+                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1 py-0.5 text-[10px] text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[7.5pt]"
                             />
                           </td>
 
                           {/* Vendor input */}
-                          <td className="py-3 px-2 print:py-1">
+                          <td className="py-2 px-1 print:py-1">
                             <input
                               type="text"
                               placeholder="Vendor"
                               value={state.vendor}
                               onChange={(e) => handlePreMoveOutChange(item.id, "vendor", e.target.value)}
-                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1.5 py-1 text-xs text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[8.5pt]"
+                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1 py-0.5 text-[10px] text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[7.5pt]"
                             />
                           </td>
 
                           {/* Comments text field */}
-                          <td className="py-3 px-2 print:py-1">
+                          <td className="py-2 px-1 print:py-1">
                             <input
                               type="text"
                               placeholder="Notes..."
                               value={state.comments}
                               onChange={(e) => handlePreMoveOutChange(item.id, "comments", e.target.value)}
-                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1.5 py-1 text-xs text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[8.5pt]"
+                              className="w-full bg-slate-950/40 border border-white/10 rounded px-1 py-0.5 text-[10px] text-white focus:outline-none focus:border-blue-400/50 placeholder-slate-600 print:bg-white print:border-gray-300 print:text-black print:text-[7.5pt]"
                             />
                           </td>
                         </tr>
@@ -1101,13 +1295,145 @@ export default function Home() {
             </div>
           )}
 
+          {/* ── TAB 4: REPAIR/REPLACEMENT/CLEANING CHARGE LIST (Leslie's Pricing) ── */}
+          {activeTab === "charge_list" && (
+            <div className="print:text-black">
+              
+              <div className="mb-4 bg-blue-600/10 border border-blue-500/20 rounded-xl p-3 text-xs text-slate-300 print:hidden">
+                <div className="font-bold text-white mb-1 flex items-center gap-1">
+                  <Edit3 className="h-3.5 w-3.5 text-blue-400" />
+                  Manager Mode: Customize Your Prices
+                </div>
+                These prices are prefilled with **Leslie's default rates**. Click any price field directly to change the pricing for your region. Custom pricing will save automatically!
+              </div>
+
+              {/* 2-Column Responsive Grid on Screen, strict 2-Column layout on PDF Print */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 print:grid-cols-2 print:gap-x-4 print:gap-y-2 print:text-[7.5pt]">
+                {DEFAULT_CHARGE_CATEGORIES.map((cat, idx) => (
+                  <div 
+                    key={cat.category} 
+                    className={`bg-slate-950/20 border border-white/5 rounded-xl p-3.5 print:bg-white print:border-gray-300 print:p-2 print:rounded-md print:break-inside-avoid ${
+                      idx === DEFAULT_CHARGE_CATEGORIES.length - 1 ? "md:col-span-2 print:col-span-2" : ""
+                    }`}
+                  >
+                    <h3 className="text-xs font-bold text-white tracking-wider uppercase border-b border-white/10 pb-1.5 mb-2.5 flex items-center gap-1.5 print:text-black print:border-gray-300 print:text-[8pt] print:pb-1 print:mb-1.5">
+                      <DollarSign className="h-3.5 w-3.5 text-emerald-400" />
+                      {cat.category}
+                    </h3>
+
+                    <div className="flex flex-col gap-1.5">
+                      {cat.items.map((item) => {
+                        const currentPrice = chargeListPrices[item.id] !== undefined ? chargeListPrices[item.id] : item.price;
+                        
+                        return (
+                          <div 
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 p-1 px-2 rounded bg-white/2 hover:bg-white/4 border border-white/4 transition-all print:bg-white print:border-none print:p-0.5"
+                          >
+                            <span className="text-xs text-slate-300 print:text-black print:text-[7.5pt] truncate">
+                              {item.name}
+                            </span>
+
+                            {/* Editable price input on screen, clean text display on PDF */}
+                            <div className="flex-shrink-0">
+                              <input
+                                type="text"
+                                value={currentPrice}
+                                onChange={(e) => handlePriceChange(item.id, e.target.value)}
+                                className="w-24 sm:w-28 text-right bg-slate-950/60 border border-white/8 rounded px-1.5 py-0.5 text-xs text-emerald-400 font-semibold focus:outline-none focus:border-emerald-400/50 print:hidden"
+                              />
+                              <span className="hidden print:inline text-right font-bold text-black text-[7.5pt]">
+                                {currentPrice}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Signature Blocks (Only shown on PDF Print) */}
+              <div className="hidden print:grid grid-cols-2 gap-8 mt-6 pt-4 border-t border-gray-300 text-[8pt]">
+                <div className="flex flex-col gap-8">
+                  <div className="border-b border-black h-8" />
+                  <div className="flex justify-between font-bold">
+                    <span>Signature - Lessee</span>
+                    <span>Date</span>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-8">
+                  <div className="border-b border-black h-8" />
+                  <div className="flex justify-between font-bold">
+                    <span>Signature - Lessor</span>
+                    <span>Date</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          )}
+
         </main>
 
         {/* ── Footer ── */}
-        <footer className="text-center mt-10 text-xs text-blue-300/40 tracking-wider print:text-gray-500 print:mt-6 print:border-t print:border-gray-200 print:pt-4">
-          &copy; ApartmentCorp &mdash; HQS Operations Reference Suite
+        <footer className="text-center mt-10 text-xs text-blue-300/40 tracking-wider print:text-gray-500 print:mt-4 print:border-t print:border-gray-200 print:pt-2">
+          &copy; ApartmentCorp &mdash; Inspector Operations Suite &mdash; Test3
         </footer>
       </div>
+
+      {/* ── Global Compact Print Styles ── */}
+      <style>{`
+        @media print {
+          /* Setup page margins and size */
+          @page {
+            size: letter;
+            margin: 0.3in 0.4in;
+          }
+          
+          /* Hide sidebar, action buttons, progress bars, custom inputs on print */
+          .print\\:hidden, aside, header .print\\:pointer-events-none, .flex.justify-between.items-center, form, select, input[type="text"] {
+            display: none !important;
+          }
+          
+          /* Force light theme colors on print */
+          body, .min-h-screen {
+            background: white !important;
+            color: black !important;
+            display: block !important;
+          }
+          
+          main {
+            background: white !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          
+          /* Tighten spacing for compact printing */
+          h1, h2, h3, p, li, tr, td {
+            margin: 0 !important;
+            padding: 0 !important;
+            line-height: 1.15 !important;
+          }
+          
+          /* Non-emergency list layout grid in 2 columns to fit on 2 pages */
+          ul.grid {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 4px !important;
+          }
+          
+          /* Break sections cleanly */
+          .print\\:break-inside-avoid {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+        }
+      `}</style>
+
     </div>
   );
 }
