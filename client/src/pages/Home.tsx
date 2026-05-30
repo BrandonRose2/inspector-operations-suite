@@ -310,6 +310,7 @@ export default function Home() {
   const [building, setBuilding] = useState(PROPERTIES_DIRECTORY[0].name);
   const [unit, setUnit] = useState("1");
   const [managerName, setManagerName] = useState("Leslie"); // Pre-filled with Leslie
+  const [inspectionDate, setInspectionDate] = useState(() => new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }));
   const [customItems, setCustomItems] = useState<ChecklistItem[]>([]);
   const [checkedTimestamps, setCheckedTimestamps] = useState<Record<string, string>>({});
   const [makeReadyStatus, setMakeReadyStatus] = useState<Record<string, "OK" | "RR" | "CLEAN" | "">>({});
@@ -318,12 +319,21 @@ export default function Home() {
   const [chargeListChecked, setChargeListChecked] = useState<Record<string, boolean>>({});
   const [newCustomText, setNewCustomText] = useState("");
   const [printBlankAll, setPrintBlankAll] = useState(false);
+  const [printFilledAll, setPrintFilledAll] = useState(false);
 
   const exportAllBlank = () => {
     setPrintBlankAll(true);
     setTimeout(() => {
       window.print();
       setTimeout(() => setPrintBlankAll(false), 500);
+    }, 80);
+  };
+
+  const exportAllFilled = () => {
+    setPrintFilledAll(true);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => setPrintFilledAll(false), 500);
     }, 80);
   };
 
@@ -335,6 +345,15 @@ export default function Home() {
     }
     return () => document.body.classList.remove("printing-blank-all");
   }, [printBlankAll]);
+
+  useEffect(() => {
+    if (printFilledAll) {
+      document.body.classList.add("printing-filled-all");
+    } else {
+      document.body.classList.remove("printing-filled-all");
+    }
+    return () => document.body.classList.remove("printing-filled-all");
+  }, [printFilledAll]);
 
   // Auto-generate unit numbers dropdown list based on selected building
   const activeBuildingConfig = PROPERTIES_DIRECTORY.find(p => p.name === building) || PROPERTIES_DIRECTORY[0];
@@ -927,7 +946,7 @@ export default function Home() {
         </div>
 
         {/* ── Action Buttons (Top Bar) ── */}
-        <div className="max-w-[820px] mx-auto mb-4 flex justify-between items-center gap-3 print:hidden">
+        <div className="max-w-[820px] mx-auto mb-1 flex justify-between items-center gap-3 print:hidden">
           <div className="text-[10px] text-blue-300/50 font-medium">
             Progress is automatically saved. Overridden prices will save to local storage.
           </div>
@@ -947,14 +966,24 @@ export default function Home() {
               <Printer className="h-3 w-3" />
               Export PDF
             </Button>
-            <Button
-              onClick={exportAllBlank}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-400/30 bg-slate-600/15 text-slate-300 hover:bg-slate-600/30 hover:border-slate-400 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
-            >
-              <FileText className="h-3 w-3" />
-              Export All - Blank
-            </Button>
           </div>
+        </div>
+        {/* Export All buttons: pinned to far right */}
+        <div className="max-w-[820px] mx-auto mb-3 flex justify-end gap-2 print:hidden">
+          <Button
+            onClick={exportAllFilled}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400/35 bg-emerald-600/15 text-emerald-300 hover:bg-emerald-600/28 hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(52,211,153,0.2)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
+          >
+            <FileText className="h-3 w-3" />
+            Export All - Filled
+          </Button>
+          <Button
+            onClick={exportAllBlank}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-400/30 bg-slate-600/15 text-slate-300 hover:bg-slate-600/30 hover:border-slate-400 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
+          >
+            <FileText className="h-3 w-3" />
+            Export All - Blank
+          </Button>
         </div>
 
         {/* ── Card Wrapper ── */}
@@ -973,8 +1002,12 @@ export default function Home() {
                 <tr>
                   <td className="font-bold pt-1">Unit Number:</td>
                   <td className="pt-1 border-b border-gray-200">Unit {unit}</td>
-                  <td className="font-bold pl-4 pt-1">Document Type:</td>
-                  <td className="pt-1 border-b border-gray-200">
+                  <td className="font-bold pl-4 pt-1">Inspection Date:</td>
+                  <td className="pt-1 border-b border-gray-200">{inspectionDate}</td>
+                </tr>
+                <tr>
+                  <td className="font-bold pt-1">Document Type:</td>
+                  <td colSpan={3} className="pt-1 border-b border-gray-200">
                     {activeTab === "hqs" ? "HQS Fail Inspections Checklist" :
                      activeTab === "make_ready" ? "Make Ready Checklist" :
                      activeTab === "pre_move_out" ? "Pre-Move-Out/Scheduling Inspection" :
@@ -986,7 +1019,7 @@ export default function Home() {
           </div>
 
           {/* ── Metadata / Location Inputs with Building & Unit Dropdowns ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5 pb-4 border-b border-white/8 print:hidden">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-5 pb-4 border-b border-white/8 print:hidden">
             <div className="relative">
               <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
                 Select Building
@@ -1042,6 +1075,23 @@ export default function Home() {
                   onChange={(e) => setManagerName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                   placeholder="e.g. Leslie"
+                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
+                />
+              </div>
+            </div>
+
+            <div className="relative">
+              <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
+                Inspection Date
+              </label>
+              <div className="relative">
+                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
+                <input
+                  type="text"
+                  value={inspectionDate}
+                  onChange={(e) => setInspectionDate(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
+                  placeholder="MM/DD/YYYY"
                   className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
                 />
               </div>
@@ -1584,8 +1634,12 @@ export default function Home() {
                 <tr>
                   <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
                   <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
-                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
-                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>HQS Fail Inspections Checklist</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Inspection Date:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Document Type:</td>
+                  <td colSpan={3} style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>HQS Fail Inspections Checklist</td>
                 </tr>
               </tbody></table>
             </div>
@@ -1611,6 +1665,11 @@ export default function Home() {
                 ))}
               </ul>
             </div>
+            {/* Signature lines for HQS blank page */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32, marginTop: 16, paddingTop: 10, borderTop: "1px solid #ccc", fontSize: "8pt" }}>
+              <div><div style={{ borderBottom: "1px solid black", height: 24, marginBottom: 4 }} /><div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}><span>Signature - Inspector</span><span>Date</span></div></div>
+              <div><div style={{ borderBottom: "1px solid black", height: 24, marginBottom: 4 }} /><div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}><span>Signature - Manager</span><span>Date</span></div></div>
+            </div>
           </div>
 
           {/* ── PAGE 2: MAKE READY CHECKLIST (BLANK) ── */}
@@ -1626,8 +1685,12 @@ export default function Home() {
                 <tr>
                   <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
                   <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
-                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
-                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Make Ready Checklist</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Inspection Date:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Document Type:</td>
+                  <td colSpan={3} style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Make Ready Checklist</td>
                 </tr>
               </tbody></table>
             </div>
@@ -1665,8 +1728,12 @@ export default function Home() {
                 <tr>
                   <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
                   <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
-                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
-                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Pre-Move-Out / Scheduling Inspection</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Inspection Date:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Document Type:</td>
+                  <td colSpan={3} style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Pre-Move-Out / Scheduling Inspection</td>
                 </tr>
               </tbody></table>
             </div>
@@ -1695,6 +1762,11 @@ export default function Home() {
                 ))}
               </tbody>
             </table>
+            {/* Signature lines for Pre-Move-Out blank page */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32, marginTop: 16, paddingTop: 10, borderTop: "1px solid #ccc", fontSize: "8pt" }}>
+              <div><div style={{ borderBottom: "1px solid black", height: 24, marginBottom: 4 }} /><div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}><span>Signature - Inspector</span><span>Date</span></div></div>
+              <div><div style={{ borderBottom: "1px solid black", height: 24, marginBottom: 4 }} /><div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}><span>Signature - Manager</span><span>Date</span></div></div>
+            </div>
           </div>
 
           {/* ── PAGE 4: CHARGE LIST (BLANK) ── */}
@@ -1710,8 +1782,12 @@ export default function Home() {
                 <tr>
                   <td style={{ fontWeight: "bold", paddingTop: 4 }}>Unit Number:</td>
                   <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
-                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Document Type:</td>
-                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Repair / Replacement / Cleaning Charge List</td>
+                  <td style={{ fontWeight: "bold", paddingLeft: 16, paddingTop: 4 }}>Inspection Date:</td>
+                  <td style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>&nbsp;</td>
+                </tr>
+                <tr>
+                  <td style={{ fontWeight: "bold", paddingTop: 4 }}>Document Type:</td>
+                  <td colSpan={3} style={{ borderBottom: "1px solid #ddd", paddingTop: 4 }}>Repair / Replacement / Cleaning Charge List</td>
                 </tr>
               </tbody></table>
             </div>
