@@ -29,6 +29,7 @@ interface ChargeCategory {
 
 interface InspectionRecord {
   id: string;
+  name?: string; // Optional custom label for the record
   building: string;
   unit: string;
   managerName: string;
@@ -305,12 +306,28 @@ export default function Home() {
   });
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [renameModal, setRenameModal] = useState<{ id: string; currentName: string } | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [saveAsModal, setSaveAsModal] = useState<{ id: string } | null>(null);
+  const [saveAsName, setSaveAsName] = useState("");
 
   // ── State of Active Inspection ──
   const [building, setBuilding] = useState(PROPERTIES_DIRECTORY[0].name);
   const [unit, setUnit] = useState("1");
   const [managerName, setManagerName] = useState("Leslie"); // Pre-filled with Leslie
-  const [inspectionDate, setInspectionDate] = useState(() => new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }));
+  const [inspectionDate, setInspectionDate] = useState(() => {
+    const now = new Date();
+    // Store as "MM/DD/YYYY HH:MM AM/PM" for display
+    return now.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) +
+      " " + now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  });
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  // datetime-local value (YYYY-MM-DDTHH:MM) for the native picker
+  const [datePickerValue, setDatePickerValue] = useState(() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  });
   const [customItems, setCustomItems] = useState<ChecklistItem[]>([]);
   const [checkedTimestamps, setCheckedTimestamps] = useState<Record<string, string>>({});
   const [makeReadyStatus, setMakeReadyStatus] = useState<Record<string, "OK" | "RR" | "CLEAN" | "">>({});
@@ -644,6 +661,41 @@ export default function Home() {
     }
   };
 
+  const renameRecord = (id: string, newName: string) => {
+    setInspectionRecords(prev => prev.map(r =>
+      r.id === id ? { ...r, name: newName.trim() || undefined } : r
+    ));
+    setRenameModal(null);
+    setRenameValue("");
+  };
+
+  const saveAsRecord = (sourceId: string, newName: string) => {
+    const source = sourceId === "default"
+      ? { building, unit, managerName, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, chargeListPrices, chargeListChecked }
+      : records.find(r => r.id === sourceId);
+    if (!source) return;
+    const newId = `record_${Date.now()}`;
+    const copy: InspectionRecord = {
+      id: newId,
+      name: newName.trim() || `Copy of ${source.building} Unit ${source.unit}`,
+      building: source.building,
+      unit: source.unit,
+      managerName: source.managerName,
+      customItems: [...(source.customItems || [])],
+      checkedTimestamps: { ...(source.checkedTimestamps || {}) },
+      makeReadyStatus: { ...(source.makeReadyStatus || {}) },
+      preMoveOutStatus: { ...(source.preMoveOutStatus || {}) },
+      chargeListPrices: { ...(source.chargeListPrices || {}) },
+      chargeListChecked: { ...(source.chargeListChecked || {}) },
+      lastUpdated: new Date().toLocaleString()
+    };
+    setInspectionRecords(prev => [copy, ...prev]);
+    setActiveRecordId(newId);
+    setSaveAsModal(null);
+    setSaveAsName("");
+    setSidebarOpen(false);
+  };
+
   const resetAll = () => {
     if (window.confirm("Are you sure you want to reset this checklist progress, custom items, and unit details?")) {
       setBuilding(PROPERTIES_DIRECTORY[0].name);
@@ -815,45 +867,60 @@ export default function Home() {
         </Button>
 
         <div className="flex-grow overflow-y-auto flex flex-col gap-2 pr-1">
-          <div 
-            onClick={() => { setActiveRecordId("default"); setSidebarOpen(false); }}
-            className={`p-3 rounded-lg border cursor-pointer transition-all ${
-              activeRecordId === "default" 
-                ? "bg-blue-600/15 border-blue-400/40 text-white" 
+          {/* Default / Active record */}
+          <div className={`p-3 rounded-lg border relative group transition-all ${
+              activeRecordId === "default"
+                ? "bg-blue-600/15 border-blue-400/40 text-white"
                 : "bg-slate-950/20 border-white/5 text-slate-400 hover:bg-white/5"
-            }`}
-          >
-            <div className="font-semibold text-xs truncate">
-              {building || "Active Inspection"}
+            }`}>
+            <div className="cursor-pointer" onClick={() => { setActiveRecordId("default"); setSidebarOpen(false); }}>
+              <div className="font-semibold text-xs truncate pr-6">{building || "Active Inspection"}</div>
+              <div className="text-[10px] text-slate-500 mt-1">Unit: {unit || "Not Specified"} | Mgr: {managerName || "Leslie"}</div>
             </div>
-            <div className="text-[10px] text-slate-500 mt-1">
-              Unit: {unit || "Not Specified"} | Mgr: {managerName || "Leslie"}
+            <div className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 flex gap-0.5 transition-opacity">
+              <button
+                onClick={(e) => { e.stopPropagation(); setSaveAsModal({ id: "default" }); setSaveAsName(`${building} Unit ${unit}`); }}
+                title="Save As"
+                className="p-1 rounded text-blue-400 hover:text-blue-300 hover:bg-white/5"
+              ><Save className="h-3 w-3" /></button>
             </div>
           </div>
 
           {records.map((r) => (
-            <div 
+            <div
               key={r.id}
-              onClick={() => { setActiveRecordId(r.id); setSidebarOpen(false); }}
-              className={`p-3 rounded-lg border cursor-pointer relative group transition-all ${
-                activeRecordId === r.id 
-                  ? "bg-blue-600/15 border-blue-400/40 text-white" 
+              className={`p-3 rounded-lg border relative group transition-all ${
+                activeRecordId === r.id
+                  ? "bg-blue-600/15 border-blue-400/40 text-white"
                   : "bg-slate-950/20 border-white/5 text-slate-400 hover:bg-white/5"
               }`}
             >
-              <div className="font-semibold text-xs truncate pr-6">
-                {r.building || "Unnamed Building"}
+              <div className="cursor-pointer" onClick={() => { setActiveRecordId(r.id); setSidebarOpen(false); }}>
+                <div className="font-semibold text-xs truncate pr-14">
+                  {r.name || r.building || "Unnamed Building"}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1 flex justify-between">
+                  <span>{r.building} · Unit {r.unit || "N/A"}</span>
+                  <span>{Object.keys(r.checkedTimestamps).length} logs</span>
+                </div>
               </div>
-              <div className="text-[10px] text-slate-500 mt-1 flex justify-between">
-                <span>Unit: {r.unit || "N/A"}</span>
-                <span>{Object.keys(r.checkedTimestamps).length} logs</span>
+              <div className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 flex gap-0.5 transition-opacity">
+                <button
+                  onClick={(e) => { e.stopPropagation(); setRenameModal({ id: r.id, currentName: r.name || r.building }); setRenameValue(r.name || r.building); }}
+                  title="Rename"
+                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/5"
+                ><Edit3 className="h-3 w-3" /></button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setSaveAsModal({ id: r.id }); setSaveAsName(`Copy of ${r.name || r.building}`); }}
+                  title="Save As (Duplicate)"
+                  className="p-1 rounded text-blue-400 hover:text-blue-300 hover:bg-white/5"
+                ><Save className="h-3 w-3" /></button>
+                <button
+                  onClick={(e) => deleteRecord(r.id, e)}
+                  title="Delete"
+                  className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-white/5"
+                ><Trash2 className="h-3 w-3" /></button>
               </div>
-              <button 
-                onClick={(e) => deleteRecord(r.id, e)}
-                className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-300 p-1 rounded transition-opacity"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
             </div>
           ))}
         </div>
@@ -862,6 +929,52 @@ export default function Home() {
           &copy; ApartmentCorp Inspector Suite
         </div>
       </aside>
+
+      {/* ── Rename Modal ── */}
+      {renameModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setRenameModal(null)}>
+          <div className="bg-slate-900 border border-white/15 rounded-2xl p-5 w-80 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="text-sm font-bold text-white mb-1">Rename Inspection</div>
+            <div className="text-[10px] text-slate-400 mb-3">Enter a custom label for this record.</div>
+            <input
+              type="text"
+              value={renameValue}
+              onChange={e => setRenameValue(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") renameRecord(renameModal.id, renameValue); if (e.key === "Escape") setRenameModal(null); }}
+              autoFocus
+              placeholder="e.g. Unit 12 - Move-Out June"
+              className="w-full bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 mb-3"
+            />
+            <div className="flex gap-2">
+              <button onClick={() => setRenameModal(null)} className="flex-1 py-1.5 rounded-lg text-xs text-slate-400 bg-slate-800 hover:bg-slate-700 transition-colors">Cancel</button>
+              <button onClick={() => renameRecord(renameModal.id, renameValue)} className="flex-1 py-1.5 rounded-lg text-xs text-white bg-blue-600 hover:bg-blue-500 transition-colors">Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Save As Modal ── */}
+      {saveAsModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setSaveAsModal(null)}>
+          <div className="bg-slate-900 border border-white/15 rounded-2xl p-5 w-80 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="text-sm font-bold text-white mb-1">Save As (Duplicate)</div>
+            <div className="text-[10px] text-slate-400 mb-3">Creates a copy of this inspection with all current data.</div>
+            <input
+              type="text"
+              value={saveAsName}
+              onChange={e => setSaveAsName(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") saveAsRecord(saveAsModal.id, saveAsName); if (e.key === "Escape") setSaveAsModal(null); }}
+              autoFocus
+              placeholder="Name for the copy"
+              className="w-full bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 mb-3"
+            />
+            <div className="flex gap-2">
+              <button onClick={() => setSaveAsModal(null)} className="flex-1 py-1.5 rounded-lg text-xs text-slate-400 bg-slate-800 hover:bg-slate-700 transition-colors">Cancel</button>
+              <button onClick={() => saveAsRecord(saveAsModal.id, saveAsName)} className="flex-1 py-1.5 rounded-lg text-xs text-white bg-blue-600 hover:bg-blue-500 transition-colors">Duplicate</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Main Content Area ── */}
       <div className="flex-grow min-h-screen overflow-y-auto px-4 py-8 sm:py-12 print:p-0 print:bg-white">
@@ -1082,18 +1195,64 @@ export default function Home() {
 
             <div className="relative">
               <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
-                Inspection Date
+                Inspection Date &amp; Time
               </label>
               <div className="relative">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
-                <input
-                  type="text"
-                  value={inspectionDate}
-                  onChange={(e) => setInspectionDate(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
-                  placeholder="MM/DD/YYYY"
-                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowDatePicker(v => !v)}
+                  className="w-full flex items-center gap-2 pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all hover:border-blue-400/40 text-left"
+                >
+                  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
+                  <span className="truncate">{inspectionDate || "Select date & time"}</span>
+                </button>
+                {showDatePicker && (
+                  <div className="absolute z-50 top-full left-0 mt-1 bg-slate-900 border border-white/15 rounded-xl shadow-2xl p-3 min-w-[240px]">
+                    <div className="text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-2">Select Date &amp; Time</div>
+                    <input
+                      type="datetime-local"
+                      value={datePickerValue}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDatePickerValue(val);
+                        if (val) {
+                          const d = new Date(val);
+                          setInspectionDate(
+                            d.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) +
+                            " " + d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
+                          );
+                        }
+                      }}
+                      className="w-full bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-400/60 [color-scheme:dark]"
+                    />
+                    <div className="flex justify-between mt-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const now = new Date();
+                          const pad = (n: number) => String(n).padStart(2, "0");
+                          const v = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+                          setDatePickerValue(v);
+                          setInspectionDate(
+                            now.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) +
+                            " " + now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
+                          );
+                          setShowDatePicker(false);
+                        }}
+                        className="flex-1 text-[10px] py-1 rounded-md bg-slate-700 hover:bg-slate-600 text-slate-300 transition-colors"
+                      >
+                        Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowDatePicker(false)}
+                        className="flex-1 text-[10px] py-1 rounded-md bg-blue-600/30 hover:bg-blue-600/50 text-blue-300 border border-blue-400/30 transition-colors"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1619,7 +1778,7 @@ export default function Home() {
 
       {/* ── BLANK ALL TABS PRINT SECTION (only rendered when printBlankAll is true) ── */}
       {printBlankAll && (
-        <div id="blank-all-print" className="hidden print:block">
+        <div id="blank-all-print" style={{ display: "none" }}>
 
           {/* ── PAGE 1: HQS CHECKLIST (BLANK) ── */}
           <div style={{ pageBreakAfter: "always" }}>
@@ -1822,9 +1981,17 @@ export default function Home() {
             margin: 0.25in 0.35in;
           }
 
-          /* When printing blank-all, hide the normal app UI entirely */
-          body.printing-blank-all > div > div:not(#blank-all-print) {
+          /* When printing blank-all, hide the normal app UI and show only blank forms */
+          body.printing-blank-all aside,
+          body.printing-blank-all header,
+          body.printing-blank-all footer,
+          body.printing-blank-all main,
+          body.printing-blank-all .min-h-screen > div:not(#blank-all-print),
+          body.printing-blank-all .min-h-screen > aside {
             display: none !important;
+          }
+          body.printing-blank-all #blank-all-print {
+            display: block !important;
           }
 
           /* Normal export: hide UI chrome */
