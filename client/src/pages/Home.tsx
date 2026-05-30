@@ -1392,8 +1392,18 @@ export default function Home() {
             margin: 0.3in 0.4in;
           }
           
-          /* Hide sidebar, action buttons, progress bars, custom inputs on print */
-          .print\\:hidden, aside, header .print\\:pointer-events-none, .flex.justify-between.items-center, form, select, input[type="text"] {
+          /* Hide non-printable elements cleanly without affecting layout flex rows */
+          aside, 
+          .print\\:hidden,
+          form,
+          select,
+          input[type="text"]:not(.hidden),
+          header .print\\:pointer-events-none,
+          .md\\:hidden.print\\:hidden,
+          .max-w-\\[820px\\].mx-auto.mb-6.grid,
+          .max-w-\\[820px\\].mx-auto.mb-4.flex,
+          .mb-5.bg-slate-950\\/30,
+          .grid-cols-1.sm\\:grid-cols-3.gap-4 {
             display: none !important;
           }
           
@@ -1410,6 +1420,12 @@ export default function Home() {
             box-shadow: none !important;
             padding: 0 !important;
             margin: 0 !important;
+          }
+          
+          /* Ensure individual charge list rows and checklist rows stay visible */
+          .flex.items-center.justify-between,
+          .flex.items-start.gap-3 {
+            display: flex !important;
           }
           
           /* Tighten spacing for compact printing */
