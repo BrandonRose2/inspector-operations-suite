@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
-import { useAuth } from "@/_core/hooks/useAuth";
+import { useState, useEffect, useRef } from "react";
+import { useLocation } from "wouter";
+import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { 
   Check, Printer, RefreshCw, Plus, Trash2, Calendar, Building, Hash, 
@@ -283,32 +284,50 @@ const REGIONAL_PRESETS: Record<string, Record<string, string>> = {
 };
 
 export default function Home() {
-  // The userAuth hooks provides authentication state
-  // To implement login/logout functionality, simply call logout() or redirect to getLoginUrl()
-  let { user, loading, error, isAuthenticated, logout } = useAuth();
+  const [, setLocation] = useLocation();
+
+  // ── Employee session ──
+  const { data: empSession, isLoading: sessionLoading } = trpc.employee.me.useQuery();
+  const logoutMutation = trpc.employee.logout.useMutation({
+    onSuccess: () => setLocation("/login"),
+  });
+  const utils = trpc.useUtils();
+
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (!sessionLoading && !empSession) {
+      setLocation("/login");
+    }
+  }, [empSession, sessionLoading]);
 
   // ── Tab Management ──
   const [activeTab, setActiveRecordTab] = useState<"hqs" | "make_ready" | "pre_move_out" | "charge_list">("hqs");
 
-  // ── State for multiple records sidebar ──
-  const [records, setInspectionRecords] = useState<InspectionRecord[]>(() => {
-    try {
-      const saved = localStorage.getItem("hqs_all_records_v3");
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      console.error("Failed to load records list:", e);
-      return [];
-    }
+  // ── DB-backed records ──
+  const { data: dbRecords = [], refetch: refetchRecords } = trpc.employee.records.list.useQuery(
+    undefined,
+    { enabled: !!empSession }
+  );
+  const createRecordMutation = trpc.employee.records.create.useMutation({
+    onSuccess: () => refetchRecords(),
+  });
+  const updateRecordMutation = trpc.employee.records.update.useMutation({
+    onSuccess: () => refetchRecords(),
+  });
+  const deleteRecordMutation = trpc.employee.records.delete.useMutation({
+    onSuccess: () => refetchRecords(),
   });
 
-  const [activeRecordId, setActiveRecordId] = useState<string>(() => {
-    return localStorage.getItem("hqs_active_record_id_v3") || "default";
-  });
+  // ── Active record state (numeric DB id, or null = "new unsaved") ──
+  const [activeRecordId, setActiveRecordId] = useState<number | null>(null);
+
+  // Derive the records list from DB
+  const records = dbRecords;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [renameModal, setRenameModal] = useState<{ id: string; currentName: string } | null>(null);
+  const [renameModal, setRenameModal] = useState<{ id: number; currentName: string } | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [saveAsModal, setSaveAsModal] = useState<{ id: string } | null>(null);
+  const [saveAsModal, setSaveAsModal] = useState<{ id: number | null } | null>(null);
   const [saveAsName, setSaveAsName] = useState("");
 
   // ── State of Active Inspection ──
@@ -367,10 +386,6 @@ export default function Home() {
     return () => document.body.classList.remove("printing-filled-all");
   }, [printFilledAll]);
 
-  // Auto-generate unit numbers dropdown list based on selected building
-  const activeBuildingConfig = PROPERTIES_DIRECTORY.find(p => p.name === building) || PROPERTIES_DIRECTORY[0];
-  const unitOptions = Array.from({ length: activeBuildingConfig.units }, (_, i) => String(i + 1));
-
   // ── Synthesize Uplifting "Breath of Fresh Air" Chime Sound ──
   const playUpliftingChime = () => {
     try {
@@ -407,91 +422,66 @@ export default function Home() {
     }
   };
 
-  // ── Load Active Record ──
+  // Helper: serialize current form state to a JSON string for DB storage
+  const serializeFormData = () => JSON.stringify({
+    building, unit, managerName, inspectionDate,
+    customItems, checkedTimestamps, makeReadyStatus,
+    preMoveOutStatus, chargeListPrices, chargeListChecked,
+  });
+
+  // Helper: deserialize DB data blob into form state
+  const loadFromData = (data: string) => {
+    try {
+      const d = JSON.parse(data);
+      setBuilding(d.building || "");
+      setUnit(d.unit || "");
+      setManagerName(d.managerName || "");
+      setInspectionDate(d.inspectionDate || "");
+      setCustomItems(d.customItems || []);
+      setCheckedTimestamps(d.checkedTimestamps || {});
+      setMakeReadyStatus(d.makeReadyStatus || {});
+      setPreMoveOutStatus(d.preMoveOutStatus || {});
+      setChargeListPrices(d.chargeListPrices || {});
+      setChargeListChecked(d.chargeListChecked || {});
+    } catch (e) {
+      console.error("Error loading record data:", e);
+    }
+  };
+
+  // ── Load Active Record from DB when selection changes ──
   useEffect(() => {
-    if (activeRecordId === "default") {
-      setBuilding(localStorage.getItem("hqs_building_v3") || "");
-      setUnit(localStorage.getItem("hqs_unit_v3") || "");
-      setManagerName(localStorage.getItem("hqs_manager_name_v3") || "");
-      try {
-        const savedCustom = localStorage.getItem("hqs_custom_items_v3");
-        setCustomItems(savedCustom ? JSON.parse(savedCustom) : []);
-        const savedChecked = localStorage.getItem("hqs_checked_timestamps_v3");
-        setCheckedTimestamps(savedChecked ? JSON.parse(savedChecked) : {});
-        const savedMakeReady = localStorage.getItem("hqs_makeready_status_v3");
-        setMakeReadyStatus(savedMakeReady ? JSON.parse(savedMakeReady) : {});
-        const savedPreMoveOut = localStorage.getItem("hqs_premoveout_status_v3");
-        setPreMoveOutStatus(savedPreMoveOut ? JSON.parse(savedPreMoveOut) : {});
-        const savedPrices = localStorage.getItem("hqs_chargelist_prices_v3");
-        setChargeListPrices(savedPrices ? JSON.parse(savedPrices) : {});
-        const savedCheckedCharges = localStorage.getItem("hqs_chargelist_checked_v3");
-        setChargeListChecked(savedCheckedCharges ? JSON.parse(savedCheckedCharges) : {});
-      } catch (e) {
-        console.error("Error loading default record:", e);
-      }
+    if (activeRecordId === null) {
+      // New unsaved record — clear all fields
+      setBuilding(""); setUnit(""); setManagerName(""); setInspectionDate("");
+      setCustomItems([]); setCheckedTimestamps({}); setMakeReadyStatus({});
+      setPreMoveOutStatus({}); setChargeListPrices({}); setChargeListChecked({});
     } else {
       const active = records.find(r => r.id === activeRecordId);
-      if (active) {
-        setBuilding(active.building);
-        setUnit(active.unit);
-        setManagerName(active.managerName || "");
-        setCustomItems(active.customItems || []);
-        setCheckedTimestamps(active.checkedTimestamps || {});
-        setMakeReadyStatus(active.makeReadyStatus || {});
-        setPreMoveOutStatus(active.preMoveOutStatus || {});
-        setChargeListPrices(active.chargeListPrices || {});
-        setChargeListChecked(active.chargeListChecked || {});
-      }
+      if (active) loadFromData(active.data);
     }
-  }, [activeRecordId]);
+  }, [activeRecordId, records.length]);
 
-  // ── Auto-Save Active Record to LocalStorage ──
+  // ── Auto-Save to DB (debounced 1.5s) ──
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeRecordIdRef = useRef(activeRecordId);
+  activeRecordIdRef.current = activeRecordId;
+
   useEffect(() => {
-    if (activeRecordId === "default") {
-      localStorage.setItem("hqs_building_v3", building);
-      localStorage.setItem("hqs_unit_v3", unit);
-      localStorage.setItem("hqs_manager_name_v3", managerName);
-      localStorage.setItem("hqs_custom_items_v3", JSON.stringify(customItems));
-      localStorage.setItem("hqs_checked_timestamps_v3", JSON.stringify(checkedTimestamps));
-      localStorage.setItem("hqs_makeready_status_v3", JSON.stringify(makeReadyStatus));
-      localStorage.setItem("hqs_premoveout_status_v3", JSON.stringify(preMoveOutStatus));
-      localStorage.setItem("hqs_chargelist_prices_v3", JSON.stringify(chargeListPrices));
-      localStorage.setItem("hqs_chargelist_checked_v3", JSON.stringify(chargeListChecked));
-    } else {
-      setInspectionRecords(prev => {
-        const updated = prev.map(r => {
-          if (r.id === activeRecordId) {
-            return {
-              ...r,
-              building,
-              unit,
-              managerName,
-              customItems,
-              checkedTimestamps,
-              makeReadyStatus,
-              preMoveOutStatus,
-              chargeListPrices,
-              chargeListChecked,
-              lastUpdated: new Date().toLocaleString()
-            };
-          }
-          return r;
-        });
-        localStorage.setItem("hqs_all_records_v3", JSON.stringify(updated));
-        return updated;
+    if (activeRecordId === null) return; // Don't auto-save unsaved records
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      const id = activeRecordIdRef.current;
+      if (id === null) return;
+      const rec = records.find(r => r.id === id);
+      if (!rec) return;
+      updateRecordMutation.mutate({
+        id,
+        recordName: rec.recordName,
+        data: serializeFormData(),
       });
-    }
-  }, [building, unit, managerName, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, chargeListPrices, chargeListChecked, activeRecordId]);
-
-  // Save records list
-  useEffect(() => {
-    localStorage.setItem("hqs_all_records_v3", JSON.stringify(records));
-  }, [records]);
-
-  // Save active record ID
-  useEffect(() => {
-    localStorage.setItem("hqs_active_record_id_v3", activeRecordId);
-  }, [activeRecordId]);
+    }, 1500);
+    return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
+  }, [building, unit, managerName, inspectionDate, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, chargeListPrices, chargeListChecked]);
 
   // ── Actions ──
   
@@ -626,66 +616,37 @@ export default function Home() {
     });
   };
 
-  const createNewRecord = () => {
-    const newId = `record_${Date.now()}`;
-    const newRecord: InspectionRecord = {
-      id: newId,
-      building: PROPERTIES_DIRECTORY[0].name,
-      unit: "1",
-      managerName: managerName,
-      customItems: [],
-      checkedTimestamps: {},
-      makeReadyStatus: {},
-      preMoveOutStatus: {},
-      chargeListPrices: {},
-      chargeListChecked: {},
-      lastUpdated: new Date().toLocaleString()
-    };
-    setInspectionRecords(prev => [newRecord, ...prev]);
-    setActiveRecordId(newId);
+  const createNewRecord = async () => {
+    const label = `New Inspection ${new Date().toLocaleDateString()}`;
+    const data = JSON.stringify({ building: "", unit: "", managerName: "", inspectionDate: "", customItems: [], checkedTimestamps: {}, makeReadyStatus: {}, preMoveOutStatus: {}, chargeListPrices: {}, chargeListChecked: {} });
+    const created = await createRecordMutation.mutateAsync({ recordName: label, data });
+    if (created) setActiveRecordId(created.id);
     setSidebarOpen(false);
   };
 
-  const deleteRecord = (id: string, e: React.MouseEvent) => {
+  const deleteRecord = (id: number, e: React.MouseEvent) => {
     e.stopPropagation();
     if (window.confirm("Are you sure you want to delete this entire inspection record?")) {
-      setInspectionRecords(prev => prev.filter(r => r.id !== id));
-      if (activeRecordId === id) {
-        setActiveRecordId("default");
-      }
+      deleteRecordMutation.mutate({ id });
+      if (activeRecordId === id) setActiveRecordId(records.find(r => r.id !== id)?.id ?? null);
     }
   };
 
-  const renameRecord = (id: string, newName: string) => {
-    setInspectionRecords(prev => prev.map(r =>
-      r.id === id ? { ...r, name: newName.trim() || undefined } : r
-    ));
+  const renameRecord = (id: number, newName: string) => {
+    const rec = records.find(r => r.id === id);
+    if (!rec) return;
+    updateRecordMutation.mutate({ id, recordName: newName.trim() || rec.recordName, data: rec.data });
     setRenameModal(null);
     setRenameValue("");
   };
 
-  const saveAsRecord = (sourceId: string, newName: string) => {
-    const source = sourceId === "default"
-      ? { building, unit, managerName, customItems, checkedTimestamps, makeReadyStatus, preMoveOutStatus, chargeListPrices, chargeListChecked }
-      : records.find(r => r.id === sourceId);
-    if (!source) return;
-    const newId = `record_${Date.now()}`;
-    const copy: InspectionRecord = {
-      id: newId,
-      name: newName.trim() || `Copy of ${source.building} Unit ${source.unit}`,
-      building: source.building,
-      unit: source.unit,
-      managerName: source.managerName,
-      customItems: [...(source.customItems || [])],
-      checkedTimestamps: { ...(source.checkedTimestamps || {}) },
-      makeReadyStatus: { ...(source.makeReadyStatus || {}) },
-      preMoveOutStatus: { ...(source.preMoveOutStatus || {}) },
-      chargeListPrices: { ...(source.chargeListPrices || {}) },
-      chargeListChecked: { ...(source.chargeListChecked || {}) },
-      lastUpdated: new Date().toLocaleString()
-    };
-    setInspectionRecords(prev => [copy, ...prev]);
-    setActiveRecordId(newId);
+  const saveAsRecord = async (sourceId: number | null, newName: string) => {
+    const sourceData = sourceId === null
+      ? serializeFormData()
+      : (records.find(r => r.id === sourceId)?.data ?? serializeFormData());
+    const label = newName.trim() || `Copy ${new Date().toLocaleDateString()}`;
+    const created = await createRecordMutation.mutateAsync({ recordName: label, data: sourceData });
+    if (created) setActiveRecordId(created.id);
     setSaveAsModal(null);
     setSaveAsName("");
     setSidebarOpen(false);
@@ -693,8 +654,8 @@ export default function Home() {
 
   const resetAll = () => {
     if (window.confirm("Are you sure you want to reset this checklist progress, custom items, and unit details?")) {
-      setBuilding(PROPERTIES_DIRECTORY[0].name);
-      setUnit("1");
+      setBuilding("");
+      setUnit("");
       setCustomItems([]);
       setCheckedTimestamps({});
       setMakeReadyStatus({});
@@ -864,17 +825,17 @@ export default function Home() {
         <div className="flex-grow overflow-y-auto flex flex-col gap-2 pr-1">
           {/* Default / Active record */}
           <div className={`p-3 rounded-lg border relative group transition-all ${
-              activeRecordId === "default"
+              activeRecordId === null
                 ? "bg-blue-600/15 border-blue-400/40 text-white"
                 : "bg-slate-950/20 border-white/5 text-slate-400 hover:bg-white/5"
             }`}>
-            <div className="cursor-pointer" onClick={() => { setActiveRecordId("default"); setSidebarOpen(false); }}>
-              <div className="font-semibold text-xs truncate pr-6">{building || "Active Inspection"}</div>
+            <div className="cursor-pointer" onClick={() => { setActiveRecordId(null); setSidebarOpen(false); }}>
+              <div className="font-semibold text-xs truncate pr-6">{building || "Unsaved Inspection"}</div>
               <div className="text-[10px] text-slate-500 mt-1">Unit: {unit || "—"} | Mgr: {managerName || "—"}</div>
             </div>
             <div className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 flex gap-0.5 transition-opacity">
               <button
-                onClick={(e) => { e.stopPropagation(); setSaveAsModal({ id: "default" }); setSaveAsName(`${building} Unit ${unit}`); }}
+                onClick={(e) => { e.stopPropagation(); setSaveAsModal({ id: null }); setSaveAsName(`${building || "New"} Unit ${unit || "?"}`); }}
                 title="Save As"
                 className="p-1 rounded text-blue-400 hover:text-blue-300 hover:bg-white/5"
               ><Save className="h-3 w-3" /></button>
@@ -892,21 +853,21 @@ export default function Home() {
             >
               <div className="cursor-pointer" onClick={() => { setActiveRecordId(r.id); setSidebarOpen(false); }}>
                 <div className="font-semibold text-xs truncate pr-14">
-                  {r.name || r.building || "Unnamed Building"}
+                  {r.recordName || "Unnamed Inspection"}
                 </div>
                 <div className="text-[10px] text-slate-500 mt-1 flex justify-between">
-                  <span>{r.building} · Unit {r.unit || "N/A"}</span>
-                  <span>{Object.keys(r.checkedTimestamps).length} logs</span>
+                  <span>{new Date(r.updatedAt).toLocaleDateString()}</span>
+                  <span>saved</span>
                 </div>
               </div>
               <div className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 flex gap-0.5 transition-opacity">
                 <button
-                  onClick={(e) => { e.stopPropagation(); setRenameModal({ id: r.id, currentName: r.name || r.building }); setRenameValue(r.name || r.building); }}
+                  onClick={(e) => { e.stopPropagation(); setRenameModal({ id: r.id, currentName: r.recordName }); setRenameValue(r.recordName); }}
                   title="Rename"
                   className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/5"
                 ><Edit3 className="h-3 w-3" /></button>
                 <button
-                  onClick={(e) => { e.stopPropagation(); setSaveAsModal({ id: r.id }); setSaveAsName(`Copy of ${r.name || r.building}`); }}
+                  onClick={(e) => { e.stopPropagation(); setSaveAsModal({ id: r.id }); setSaveAsName(`Copy of ${r.recordName}`); }}
                   title="Save As (Duplicate)"
                   className="p-1 rounded text-blue-400 hover:text-blue-300 hover:bg-white/5"
                 ><Save className="h-3 w-3" /></button>
@@ -1138,7 +1099,6 @@ export default function Home() {
                   value={building}
                   onChange={(e) => {
                     setBuilding(e.target.value);
-                    setUnit("1"); // Reset unit selection when building changes
                   }}
                   className="w-full pl-9 pr-4 py-1.5 bg-slate-950/60 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer"
                 >
@@ -1153,21 +1113,18 @@ export default function Home() {
 
             <div className="relative">
               <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
-                Select Unit Number
+                Unit Number
               </label>
               <div className="relative">
                 <Hash className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
-                <select
+                <input
+                  type="text"
                   value={unit}
                   onChange={(e) => setUnit(e.target.value)}
-                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/60 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer"
-                >
-                  {unitOptions.map((opt) => (
-                    <option key={opt} value={opt} className="bg-slate-950 text-white">
-                      Unit {opt}
-                    </option>
-                  ))}
-                </select>
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
+                  placeholder="e.g. 101"
+                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
+                />
               </div>
             </div>
 
