@@ -312,15 +312,10 @@ export default function Home() {
   const [saveAsName, setSaveAsName] = useState("");
 
   // ── State of Active Inspection ──
-  const [building, setBuilding] = useState(PROPERTIES_DIRECTORY[0].name);
-  const [unit, setUnit] = useState("1");
-  const [managerName, setManagerName] = useState("Leslie"); // Pre-filled with Leslie
-  const [inspectionDate, setInspectionDate] = useState(() => {
-    const now = new Date();
-    // Store as "MM/DD/YYYY HH:MM AM/PM" for display
-    return now.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) +
-      " " + now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
-  });
+  const [building, setBuilding] = useState("");
+  const [unit, setUnit] = useState("");
+  const [managerName, setManagerName] = useState("");
+  const [inspectionDate, setInspectionDate] = useState("");
   const [showDatePicker, setShowDatePicker] = useState(false);
   // datetime-local value (YYYY-MM-DDTHH:MM) for the native picker
   const [datePickerValue, setDatePickerValue] = useState(() => {
@@ -415,9 +410,9 @@ export default function Home() {
   // ── Load Active Record ──
   useEffect(() => {
     if (activeRecordId === "default") {
-      setBuilding(localStorage.getItem("hqs_building_v3") || PROPERTIES_DIRECTORY[0].name);
-      setUnit(localStorage.getItem("hqs_unit_v3") || "1");
-      setManagerName(localStorage.getItem("hqs_manager_name_v3") || "Leslie");
+      setBuilding(localStorage.getItem("hqs_building_v3") || "");
+      setUnit(localStorage.getItem("hqs_unit_v3") || "");
+      setManagerName(localStorage.getItem("hqs_manager_name_v3") || "");
       try {
         const savedCustom = localStorage.getItem("hqs_custom_items_v3");
         setCustomItems(savedCustom ? JSON.parse(savedCustom) : []);
@@ -439,7 +434,7 @@ export default function Home() {
       if (active) {
         setBuilding(active.building);
         setUnit(active.unit);
-        setManagerName(active.managerName || "Leslie");
+        setManagerName(active.managerName || "");
         setCustomItems(active.customItems || []);
         setCheckedTimestamps(active.checkedTimestamps || {});
         setMakeReadyStatus(active.makeReadyStatus || {});
@@ -875,7 +870,7 @@ export default function Home() {
             }`}>
             <div className="cursor-pointer" onClick={() => { setActiveRecordId("default"); setSidebarOpen(false); }}>
               <div className="font-semibold text-xs truncate pr-6">{building || "Active Inspection"}</div>
-              <div className="text-[10px] text-slate-500 mt-1">Unit: {unit || "Not Specified"} | Mgr: {managerName || "Leslie"}</div>
+              <div className="text-[10px] text-slate-500 mt-1">Unit: {unit || "—"} | Mgr: {managerName || "—"}</div>
             </div>
             <div className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 flex gap-0.5 transition-opacity">
               <button
