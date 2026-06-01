@@ -2,16 +2,16 @@
 
 ## Employee Auth & Private Records
 
-- [ ] Add employee_accounts table (id, employeeName, passwordHash, createdAt, lastLoginAt)
-- [ ] Add inspection_records table (id, employeeId, name, data JSON, createdAt, updatedAt)
-- [ ] Push DB migration
-- [ ] Backend: employee register procedure (name dropdown + password)
-- [ ] Backend: employee login procedure (name + password → session cookie)
-- [ ] Backend: employee me/logout procedures
-- [ ] Backend: inspection record CRUD (list, create, update, delete) scoped to logged-in employee
-- [ ] Backend: admin procedures (list all employees + credential timestamps, list all records)
-- [ ] Build Login/Register page (employee dropdown, password field, toggle register/login)
-- [ ] Migrate Home.tsx records from localStorage to DB (load on mount, save on change via mutation)
-- [ ] Gate main app behind auth (redirect to login if not authenticated)
-- [ ] Build Admin portal page (PIN 3698, employee list with timestamps, all records view)
-- [ ] Wire new routes in App.tsx (/login, /admin)
+- [x] Add employee_accounts table (id, employeeName, passwordHash, createdAt, lastLoginAt)
+- [x] Add inspection_records table (id, employeeId, name, data JSON, createdAt, updatedAt)
+- [x] Push DB migration
+- [x] Backend: employee register procedure (name dropdown + password)
+- [x] Backend: employee login procedure (name + password → session cookie)
+- [x] Backend: employee me/logout procedures
+- [x] Backend: inspection record CRUD (list, create, update, delete) scoped to logged-in employee
+- [x] Backend: admin procedures (list all employees + credential timestamps, list all records)
+- [x] Build Login/Register page (employee dropdown, password field, toggle register/login)
+- [x] Migrate Home.tsx records from localStorage to DB (load on mount, save on change via mutation)
+- [x] Gate main app behind auth (redirect to login if not authenticated)
+- [x] Build Admin portal page (PIN 3698, employee list with timestamps, all records view)
+- [x] Wire new routes in App.tsx (/login, /admin)

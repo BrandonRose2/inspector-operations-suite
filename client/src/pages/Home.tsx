@@ -62,7 +62,7 @@ const PROPERTIES_DIRECTORY = [
   { name: "Village Green Apts", units: 64 }
 ];
 
-// Leslie's Default Pricing Numbers (Page 1 & Page 2 of the Charge List PDF)
+// Default Pricing Numbers (Page 1 & Page 2 of the Charge List PDF)
 const DEFAULT_CHARGE_CATEGORIES: ChargeCategory[] = [
   {
     category: "Bathroom Repairs",
@@ -226,7 +226,7 @@ const DEFAULT_CHARGE_CATEGORIES: ChargeCategory[] = [
 
 // Regional Pricing Presets
 const REGIONAL_PRESETS: Record<string, Record<string, string>> = {
-  leslie: {}, // Default prices (empty means fall back to defaults)
+  default: {}, // Default prices (empty means fall back to defaults)
   brandon_tx: {
     c_bath_1: "$85.00",
     c_bath_2: "$55.00",
@@ -1066,7 +1066,7 @@ export default function Home() {
                   <td className="font-bold w-1/4">Building / Address:</td>
                   <td className="border-b border-gray-200">{building}</td>
                   <td className="font-bold pl-4 w-1/4">Inspector / Manager:</td>
-                  <td className="border-b border-gray-200">{managerName || "Leslie"}</td>
+                  <td className="border-b border-gray-200">{managerName}</td>
                 </tr>
                 <tr>
                   <td className="font-bold pt-1">Unit Number:</td>
@@ -1139,7 +1139,7 @@ export default function Home() {
                   value={managerName}
                   onChange={(e) => setManagerName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
-                  placeholder="e.g. Leslie"
+                  placeholder="Inspector / Manager name"
                   className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
                 />
               </div>
@@ -1596,7 +1596,7 @@ export default function Home() {
             </div>
           )}
 
-          {/* ── TAB 4: REPAIR/REPLACEMENT/CLEANING CHARGE LIST (Leslie's Pricing) ── */}
+          {/* ── TAB 4: REPAIR/REPLACEMENT/CLEANING CHARGE LIST ── */}
           {activeTab === "charge_list" && (
             <div className="print:text-black">
               
