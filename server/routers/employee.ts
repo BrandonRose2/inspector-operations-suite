@@ -10,7 +10,6 @@ import {
   createEmployee,
   updateEmployeeLastLogin,
   getAllEmployees,
-  hashPassword,
   getEmployeeById,
   getRecordsByEmployee,
   createRecord,
@@ -90,56 +89,21 @@ export const employeeRouter = router({
     return { id: emp.id, name: emp.employeeName };
   }),
 
-  // Check if an employee has already registered (has a password set)
-  checkRegistered: publicProcedure
+  // Passwordless login: find or create employee account by name, set session
+  login: publicProcedure
     .input(z.object({ name: z.string().min(1) }))
-    .query(async ({ input }) => {
-      const emp = await getEmployeeByName(input.name);
-      return { registered: !!emp };
-    }),
-
-  // Register: first-time password setup
-  register: publicProcedure
-    .input(z.object({
-      name: z.string().min(1),
-      password: z.string().min(6, "Password must be at least 6 characters"),
-    }))
     .mutation(async ({ input, ctx }) => {
-      const existing = await getEmployeeByName(input.name);
-      if (existing) {
-        throw new TRPCError({ code: "CONFLICT", message: "This employee already has a password set. Please log in instead." });
-      }
       if (!EMPLOYEE_LIST.includes(input.name)) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Employee name not found in company roster." });
       }
-      const emp = await createEmployee(input.name, input.password);
-      if (!emp) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to create account." });
-
-      const token = await signEmployeeToken(emp.id, emp.employeeName);
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.cookie(EMPLOYEE_COOKIE, token, {
-        ...cookieOptions,
-        maxAge: ONE_YEAR_MS,
-      });
-      return { success: true, name: emp.employeeName };
-    }),
-
-  // Login: verify password and set session
-  login: publicProcedure
-    .input(z.object({
-      name: z.string().min(1),
-      password: z.string().min(1),
-    }))
-    .mutation(async ({ input, ctx }) => {
-      const emp = await getEmployeeByName(input.name);
+      // Find existing account or create one automatically
+      let emp = await getEmployeeByName(input.name);
       if (!emp) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "No account found. Please register first." });
+        emp = await createEmployee(input.name);
+        if (!emp) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to create account." });
+      } else {
+        await updateEmployeeLastLogin(emp.id);
       }
-      const hash = hashPassword(input.password);
-      if (hash !== emp.passwordHash) {
-        throw new TRPCError({ code: "UNAUTHORIZED", message: "Incorrect password." });
-      }
-      await updateEmployeeLastLogin(emp.id);
       const token = await signEmployeeToken(emp.id, emp.employeeName);
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.cookie(EMPLOYEE_COOKIE, token, {

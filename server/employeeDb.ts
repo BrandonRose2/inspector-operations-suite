@@ -38,11 +38,10 @@ export async function getEmployeeById(id: number) {
   return result[0] ?? undefined;
 }
 
-export async function createEmployee(name: string, password: string) {
+export async function createEmployee(name: string) {
   const db = await getDb();
   if (!db) throw new Error("Database unavailable");
-  const passwordHash = hashPassword(password);
-  await db.insert(employeeAccounts).values({ employeeName: name, passwordHash });
+  await db.insert(employeeAccounts).values({ employeeName: name, passwordHash: "" });
   return getEmployeeByName(name);
 }
 

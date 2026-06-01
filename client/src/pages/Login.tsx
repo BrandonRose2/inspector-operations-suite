@@ -1,32 +1,18 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
-import { Building2, Lock, User, Eye, EyeOff, ChevronDown } from "lucide-react";
+import { Building2, User, ChevronDown } from "lucide-react";
 
 export default function Login() {
   const [, setLocation] = useLocation();
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [selectedName, setSelectedName] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [nameDropdownOpen, setNameDropdownOpen] = useState(false);
 
   const { data: employeeList = [] } = trpc.employee.getEmployeeList.useQuery();
   const { data: session, isLoading: sessionLoading } = trpc.employee.me.useQuery();
 
-  const { data: checkData, refetch: checkRegistered } = trpc.employee.checkRegistered.useQuery(
-    { name: selectedName },
-    { enabled: false }
-  );
-
   const loginMutation = trpc.employee.login.useMutation({
-    onSuccess: () => setLocation("/"),
-    onError: (e) => setError(e.message),
-  });
-
-  const registerMutation = trpc.employee.register.useMutation({
     onSuccess: () => setLocation("/"),
     onError: (e) => setError(e.message),
   });
@@ -38,36 +24,14 @@ export default function Login() {
     }
   }, [session, sessionLoading, setLocation]);
 
-  // When name is selected, check if registered to auto-switch mode
-  useEffect(() => {
-    if (selectedName) {
-      checkRegistered().then((res) => {
-        if (res.data) {
-          setMode(res.data.registered ? "login" : "register");
-        }
-      });
-    }
-    setError("");
-    setPassword("");
-    setConfirmPassword("");
-  }, [selectedName]);
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     if (!selectedName) { setError("Please select your name."); return; }
-    if (!password) { setError("Please enter a password."); return; }
-
-    if (mode === "register") {
-      if (password.length < 6) { setError("Password must be at least 6 characters."); return; }
-      if (password !== confirmPassword) { setError("Passwords do not match."); return; }
-      registerMutation.mutate({ name: selectedName, password });
-    } else {
-      loginMutation.mutate({ name: selectedName, password });
-    }
+    loginMutation.mutate({ name: selectedName });
   };
 
-  const isLoading = loginMutation.isPending || registerMutation.isPending;
+  const isLoading = loginMutation.isPending;
 
   if (sessionLoading) {
     return (
@@ -92,13 +56,9 @@ export default function Login() {
 
       {/* Card */}
       <div className="w-full max-w-sm bg-slate-900 border border-white/10 rounded-2xl shadow-2xl p-7">
-        <h2 className="text-lg font-bold text-white mb-1">
-          {mode === "login" ? "Welcome Back" : "Create Your Account"}
-        </h2>
+        <h2 className="text-lg font-bold text-white mb-1">Welcome</h2>
         <p className="text-xs text-slate-400 mb-6">
-          {mode === "login"
-            ? "Sign in to access your inspection records."
-            : "First time? Set a password to get started."}
+          Select your name to access your inspection records.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -125,7 +85,7 @@ export default function Login() {
                     <button
                       key={name}
                       type="button"
-                      onClick={() => { setSelectedName(name); setNameDropdownOpen(false); }}
+                      onClick={() => { setSelectedName(name); setNameDropdownOpen(false); setError(""); }}
                       className={`w-full text-left px-4 py-2 text-sm transition-colors hover:bg-blue-600/20 ${
                         selectedName === name ? "text-blue-300 bg-blue-600/10" : "text-white"
                       }`}
@@ -137,51 +97,6 @@ export default function Login() {
               )}
             </div>
           </div>
-
-          {/* Password */}
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-300/70 mb-1.5">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500 pointer-events-none" />
-              <input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => { setPassword(e.target.value); setError(""); }}
-                placeholder="Enter your password"
-                className="w-full pl-9 pr-10 py-2.5 bg-slate-800 border border-white/10 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
-                autoComplete={mode === "register" ? "new-password" : "current-password"}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(v => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Confirm password (register only) */}
-          {mode === "register" && (
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-blue-300/70 mb-1.5">
-                Confirm Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500 pointer-events-none" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={confirmPassword}
-                  onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
-                  placeholder="Re-enter your password"
-                  className="w-full pl-9 pr-4 py-2.5 bg-slate-800 border border-white/10 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
-                  autoComplete="new-password"
-                />
-              </div>
-            </div>
-          )}
 
           {/* Error */}
           {error && (
@@ -196,26 +111,9 @@ export default function Login() {
             disabled={isLoading || !selectedName}
             className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg transition-all active:scale-[0.98]"
           >
-            {isLoading
-              ? "Please wait…"
-              : mode === "login" ? "Sign In" : "Create Account & Sign In"}
+            {isLoading ? "Signing in…" : "Sign In"}
           </button>
         </form>
-
-        {/* Toggle mode */}
-        {selectedName && (
-          <div className="mt-4 text-center">
-            <button
-              type="button"
-              onClick={() => { setMode(m => m === "login" ? "register" : "login"); setError(""); }}
-              className="text-xs text-slate-400 hover:text-blue-300 transition-colors underline underline-offset-2"
-            >
-              {mode === "login"
-                ? "Don't have a password yet? Register here"
-                : "Already have a password? Sign in"}
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Admin link */}
