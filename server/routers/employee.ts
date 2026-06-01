@@ -46,7 +46,7 @@ async function verifyEmployeeToken(token: string): Promise<{ employeeId: number;
 }
 
 // ── Middleware: require employee session ──
-async function getEmployeeFromReq(req: any): Promise<{ employeeId: number; employeeName: string } | null> {
+export async function getEmployeeFromReq(req: any): Promise<{ employeeId: number; employeeName: string } | null> {
   const raw = req.headers.cookie ?? "";
   const match = raw.match(new RegExp(`(?:^|;\\s*)${EMPLOYEE_COOKIE}=([^;]+)`));
   if (!match) return null;

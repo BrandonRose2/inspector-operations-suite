@@ -354,21 +354,46 @@ export default function Home() {
   const [printBlankAll, setPrintBlankAll] = useState(false);
   const [printFilledAll, setPrintFilledAll] = useState(false);
 
-  const exportAllBlank = () => {
-    setPrintBlankAll(true);
-    setTimeout(() => {
-      window.print();
-      setTimeout(() => setPrintBlankAll(false), 500);
-    }, 80);
+  const [pdfExporting, setPdfExporting] = useState<"blank" | "filled" | null>(null);
+
+  const downloadPdf = async (blank: boolean) => {
+    const mode = blank ? "blank" : "filled";
+    setPdfExporting(mode);
+    try {
+      const formData = blank ? undefined : {
+        building, unit, managerName, inspectionDate,
+        checkedTimestamps, makeReadyStatus, preMoveOutStatus,
+        chargeListPrices, chargeListChecked,
+      };
+      const res = await fetch("/api/pdf/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ blank, formData }),
+      });
+      if (!res.ok) throw new Error("PDF generation failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = blank
+        ? "ApartmentCorp_Blank_Inspection_Forms.pdf"
+        : `ApartmentCorp_Inspection_${building || "Filled"}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("PDF export error:", err);
+      alert("PDF export failed. Please try again.");
+    } finally {
+      setPdfExporting(null);
+    }
   };
 
-  const exportAllFilled = () => {
-    setPrintFilledAll(true);
-    setTimeout(() => {
-      window.print();
-      setTimeout(() => setPrintFilledAll(false), 500);
-    }, 80);
-  };
+  const exportAllBlank = () => downloadPdf(true);
+
+  const exportAllFilled = () => downloadPdf(false);
 
   useEffect(() => {
     if (printBlankAll) {
@@ -1067,17 +1092,19 @@ export default function Home() {
         <div className="max-w-[820px] mx-auto mb-3 flex justify-end gap-2 print:hidden">
           <Button
             onClick={exportAllFilled}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400/35 bg-emerald-600/15 text-emerald-300 hover:bg-emerald-600/28 hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(52,211,153,0.2)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
+            disabled={!!pdfExporting}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400/35 bg-emerald-600/15 text-emerald-300 hover:bg-emerald-600/28 hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(52,211,153,0.2)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px] disabled:opacity-50 disabled:cursor-wait"
           >
-            <FileText className="h-3 w-3" />
-            Export All - Filled
+            {pdfExporting === 'filled' ? <RefreshCw className="h-3 w-3 animate-spin" /> : <FileText className="h-3 w-3" />}
+            {pdfExporting === 'filled' ? 'Generating...' : 'Export All - Filled'}
           </Button>
           <Button
             onClick={exportAllBlank}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-400/30 bg-slate-600/15 text-slate-300 hover:bg-slate-600/30 hover:border-slate-400 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
+            disabled={!!pdfExporting}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-400/30 bg-slate-600/15 text-slate-300 hover:bg-slate-600/30 hover:border-slate-400 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px] disabled:opacity-50 disabled:cursor-wait"
           >
-            <FileText className="h-3 w-3" />
-            Export All - Blank
+            {pdfExporting === 'blank' ? <RefreshCw className="h-3 w-3 animate-spin" /> : <FileText className="h-3 w-3" />}
+            {pdfExporting === 'blank' ? 'Generating...' : 'Export All - Blank'}
           </Button>
         </div>
 
