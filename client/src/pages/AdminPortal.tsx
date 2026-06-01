@@ -191,21 +191,21 @@ export default function AdminPortal() {
                         </div>
                         <div className="text-left">
                           <div className="text-sm font-semibold text-white">{emp.employeeName}</div>
-                          <div className="text-[10px] text-slate-500 flex items-center gap-1.5">
+                          <div className="text-[10px] text-slate-500 flex items-center gap-1.5 mt-0.5">
                             <CheckCircle2 className="h-3 w-3 text-green-400" />
                             Registered {formatDate(emp.createdAt)}
+                          </div>
+                          <div className="text-[10px] flex items-center gap-1.5 mt-0.5">
+                            <Clock className="h-3 w-3 text-amber-400" />
+                            <span className={emp.lastLoginAt ? "text-amber-300" : "text-slate-600"}>
+                              {emp.lastLoginAt ? `Last login: ${formatDate(emp.lastLoginAt)}` : "Never logged in"}
+                            </span>
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
                         <div className="text-right">
-                          <div className="text-xs text-slate-400">{empRecords.length} inspection{empRecords.length !== 1 ? "s" : ""}</div>
-                          {emp.lastLoginAt && (
-                            <div className="text-[10px] text-slate-600 flex items-center gap-1 justify-end">
-                              <Clock className="h-2.5 w-2.5" />
-                              Last login {formatDate(emp.lastLoginAt)}
-                            </div>
-                          )}
+                          <div className="text-xs font-semibold text-white">{empRecords.length} inspection{empRecords.length !== 1 ? "s" : ""}</div>
                         </div>
                         {isExpanded ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
                       </div>
