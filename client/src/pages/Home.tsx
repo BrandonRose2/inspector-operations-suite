@@ -293,12 +293,14 @@ export default function Home() {
   });
   const utils = trpc.useUtils();
 
-  // Redirect to login if not authenticated
+  // Redirect to login only after session check confirms no user (don't block render)
   useEffect(() => {
     if (!sessionLoading && !empSession) {
       setLocation("/login");
     }
   }, [empSession, sessionLoading]);
+
+  // Show the app immediately while session loads — redirect fires after check
 
   // ── Tab Management ──
   const [activeTab, setActiveRecordTab] = useState<"hqs" | "make_ready" | "pre_move_out" | "charge_list">("hqs");

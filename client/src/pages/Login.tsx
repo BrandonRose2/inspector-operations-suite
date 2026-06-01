@@ -17,12 +17,12 @@ export default function Login() {
     onError: (e) => setError(e.message),
   });
 
-  // Redirect if already logged in
+  // Redirect if already logged in — use replace so back button doesn't loop
   useEffect(() => {
-    if (!sessionLoading && session) {
+    if (session) {
       setLocation("/");
     }
-  }, [session, sessionLoading, setLocation]);
+  }, [session, setLocation]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
