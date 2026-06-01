@@ -257,6 +257,10 @@ function buildHqsPage(data: any, blank: boolean) {
       <table class="checklist-table"><tbody>${emergencyRows}</tbody></table>
       <h2 class="section-title">Non-Emergency Items</h2>
       <table class="checklist-table"><tbody>${nonEmergencyRows}</tbody></table>
+      <div class="notes-section">
+        <div class="notes-label">Notes / Additional Comments</div>
+        <div class="notes-lines"><div class="notes-line"></div><div class="notes-line"></div><div class="notes-line"></div></div>
+      </div>
       <div class="signature-row">
         <div class="sig-block"><div class="sig-line"></div><div class="sig-label">Inspector Signature / Date</div></div>
         <div class="sig-block"><div class="sig-line"></div><div class="sig-label">Manager Signature / Date</div></div>
@@ -310,6 +314,10 @@ function buildMakeReadyPage(data: any, blank: boolean) {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
+      <div class="notes-section">
+        <div class="notes-label">Notes / Additional Comments</div>
+        <div class="notes-lines"><div class="notes-line"></div><div class="notes-line"></div><div class="notes-line"></div></div>
+      </div>
     </section>`;
 }
 
@@ -341,6 +349,10 @@ function buildPreMoveOutPage(data: any, blank: boolean) {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
+      <div class="notes-section">
+        <div class="notes-label">Notes / Additional Comments</div>
+        <div class="notes-lines"><div class="notes-line"></div><div class="notes-line"></div><div class="notes-line"></div></div>
+      </div>
       <div class="signature-row">
         <div class="sig-block"><div class="sig-line"></div><div class="sig-label">Inspector Signature / Date</div></div>
         <div class="sig-block"><div class="sig-line"></div><div class="sig-label">Manager Signature / Date</div></div>
@@ -389,6 +401,10 @@ function buildChargeListPage(data: any, blank: boolean) {
         </tr></thead>
         <tbody>${categorySections}${totalRow}</tbody>
       </table>
+      <div class="notes-section">
+        <div class="notes-label">Notes / Additional Comments</div>
+        <div class="notes-lines"><div class="notes-line"></div><div class="notes-line"></div><div class="notes-line"></div></div>
+      </div>
       <div class="signature-row">
         <div class="sig-block"><div class="sig-line"></div><div class="sig-label">Resident Signature / Date</div></div>
         <div class="sig-block"><div class="sig-line"></div><div class="sig-label">Manager Signature / Date</div></div>
@@ -396,7 +412,7 @@ function buildChargeListPage(data: any, blank: boolean) {
     </section>`;
 }
 
-function buildFullHtml(blank: boolean, formData: any) {
+function buildFullHtml(blank: boolean, formData: any, tab?: string) {
   const meta = blank
     ? { building: '', unit: '', manager: '', date: '' }
     : {
@@ -406,10 +422,23 @@ function buildFullHtml(blank: boolean, formData: any) {
         date: formData?.inspectionDate || '',
       };
 
-  const hqsPage = buildLetterhead("HQS Inspection Checklist", meta) + buildHqsPage(formData, blank);
-  const makeReadyPage = buildLetterhead("Make Ready Checklist", meta) + buildMakeReadyPage(formData, blank);
-  const preMoveOutPage = buildLetterhead("Pre-Move-Out Inspection", meta) + buildPreMoveOutPage(formData, blank);
-  const chargeListPage = buildLetterhead("Resident Charge List", meta) + buildChargeListPage(formData, blank);
+  let pages: string[];
+  if (tab === 'hqs') {
+    pages = [buildLetterhead("HQS Inspection Checklist", meta) + buildHqsPage(formData, blank)];
+  } else if (tab === 'make_ready') {
+    pages = [buildLetterhead("Make Ready Checklist", meta) + buildMakeReadyPage(formData, blank)];
+  } else if (tab === 'pre_move_out') {
+    pages = [buildLetterhead("Pre-Move-Out Inspection", meta) + buildPreMoveOutPage(formData, blank)];
+  } else if (tab === 'charge_list') {
+    pages = [buildLetterhead("Resident Charge List", meta) + buildChargeListPage(formData, blank)];
+  } else {
+    pages = [
+      buildLetterhead("HQS Inspection Checklist", meta) + buildHqsPage(formData, blank),
+      buildLetterhead("Make Ready Checklist", meta) + buildMakeReadyPage(formData, blank),
+      buildLetterhead("Pre-Move-Out Inspection", meta) + buildPreMoveOutPage(formData, blank),
+      buildLetterhead("Resident Charge List", meta) + buildChargeListPage(formData, blank),
+    ];
+  }
 
   return `<!DOCTYPE html>
 <html>
@@ -503,6 +532,12 @@ function buildFullHtml(blank: boolean, formData: any) {
   .total-label { text-align: right; }
   .total-amount { font-size: 10pt; }
 
+  /* Notes section */
+  .notes-section { margin-top: 12px; padding-top: 8px; border-top: 1px solid #c8d8f0; }
+  .notes-label { font-size: 8pt; font-weight: bold; color: #1a3a6b; margin-bottom: 6px; }
+  .notes-lines { display: flex; flex-direction: column; gap: 8px; }
+  .notes-line { border-bottom: 1px solid #aab8d0; height: 18px; }
+
   /* Signature */
   .signature-row { display: flex; gap: 30px; margin-top: 16px; padding-top: 8px; border-top: 1px solid #c8d8f0; }
   .sig-block { flex: 1; }
@@ -513,10 +548,7 @@ function buildFullHtml(blank: boolean, formData: any) {
 </style>
 </head>
 <body>
-  <div class="page">${hqsPage}</div>
-  <div class="page">${makeReadyPage}</div>
-  <div class="page">${preMoveOutPage}</div>
-  <div class="page">${chargeListPage}</div>
+  ${pages.map((p, i) => `<div class="page${i === pages.length - 1 ? ' last-page' : ''}">${p}</div>`).join('\n  ')}
 </body>
 </html>`;
 }
@@ -531,8 +563,8 @@ export function registerPdfRoutes(app: Express) {
         return;
       }
 
-      const { blank, formData } = req.body as { blank: boolean; formData?: any };
-      const html = buildFullHtml(blank, formData || {});
+      const { blank, formData, tab, employeeName } = req.body as { blank: boolean; formData?: any; tab?: string; employeeName?: string };
+      const html = buildFullHtml(blank, formData || {}, tab);
 
       const browser = await puppeteer.launch({
         executablePath: "/usr/bin/chromium",
@@ -549,9 +581,12 @@ export function registerPdfRoutes(app: Express) {
       });
       await browser.close();
 
+      const empSlug = (employeeName || emp.employeeName || "").replace(/\s+/g, "_");
+      const buildingSlug = (formData?.building || "").replace(/\s+/g, "_");
+      const tabLabel = tab ? `_${tab}` : "_All_Tabs";
       const filename = blank
-        ? "ApartmentCorp_Blank_Inspection_Forms.pdf"
-        : `ApartmentCorp_Inspection_${(formData?.building || "").replace(/\s+/g, "_") || "Filled"}.pdf`;
+        ? `ApartmentCorp_Blank${tabLabel}_${empSlug || "Forms"}.pdf`
+        : `ApartmentCorp_Inspection${tabLabel}_${buildingSlug || "Filled"}_${empSlug}.pdf`;
 
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);

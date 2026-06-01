@@ -354,10 +354,10 @@ export default function Home() {
   const [printBlankAll, setPrintBlankAll] = useState(false);
   const [printFilledAll, setPrintFilledAll] = useState(false);
 
-  const [pdfExporting, setPdfExporting] = useState<"blank" | "filled" | null>(null);
+  const [pdfExporting, setPdfExporting] = useState<"blank" | "filled" | "current" | null>(null);
 
-  const downloadPdf = async (blank: boolean) => {
-    const mode = blank ? "blank" : "filled";
+  const downloadPdf = async (blank: boolean, tab?: string) => {
+    const mode = tab ? "current" : (blank ? "blank" : "filled");
     setPdfExporting(mode);
     try {
       const formData = blank ? undefined : {
@@ -365,20 +365,24 @@ export default function Home() {
         checkedTimestamps, makeReadyStatus, preMoveOutStatus,
         chargeListPrices, chargeListChecked,
       };
+      const employeeName = empSession?.name || "";
       const res = await fetch("/api/pdf/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ blank, formData }),
+        body: JSON.stringify({ blank, formData, tab, employeeName }),
       });
       if (!res.ok) throw new Error("PDF generation failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
+      const empSlug = employeeName.replace(/\s+/g, "_");
+      const buildingSlug = (building || "").replace(/\s+/g, "_");
+      const tabLabel = tab ? `_${tab}` : "_All_Tabs";
       a.download = blank
-        ? "ApartmentCorp_Blank_Inspection_Forms.pdf"
-        : `ApartmentCorp_Inspection_${building || "Filled"}.pdf`;
+        ? `ApartmentCorp_Blank${tabLabel}_${empSlug || "Forms"}.pdf`
+        : `ApartmentCorp_Inspection${tabLabel}_${buildingSlug || "Filled"}_${empSlug}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -394,6 +398,8 @@ export default function Home() {
   const exportAllBlank = () => downloadPdf(true);
 
   const exportAllFilled = () => downloadPdf(false);
+
+  const exportCurrentTab = () => downloadPdf(false, activeTab);
 
   useEffect(() => {
     if (printBlankAll) {
@@ -1080,11 +1086,12 @@ export default function Home() {
               Clear Form
             </Button>
             <Button
-              onClick={() => window.print()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-400/45 bg-blue-600/18 text-blue-300 hover:bg-blue-600/32 hover:border-blue-400 hover:shadow-[0_0_14px_rgba(96,165,250,0.25)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px]"
+              onClick={exportCurrentTab}
+              disabled={!!pdfExporting}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-400/45 bg-blue-600/18 text-blue-300 hover:bg-blue-600/32 hover:border-blue-400 hover:shadow-[0_0_14px_rgba(96,165,250,0.25)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 font-semibold text-[10px] disabled:opacity-50 disabled:cursor-wait"
             >
-              <Printer className="h-3 w-3" />
-              Export PDF
+              {pdfExporting === 'current' ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Printer className="h-3 w-3" />}
+              {pdfExporting === 'current' ? 'Generating...' : 'Export Current Tab'}
             </Button>
           </div>
         </div>
