@@ -665,6 +665,20 @@ export default function Home() {
     }
   };
 
+  const clearForm = () => {
+    setBuilding("");
+    setUnit("");
+    setManagerName("");
+    setInspectionDate("");
+    setDatePickerValue("");
+    setCustomItems([]);
+    setCheckedTimestamps({});
+    setMakeReadyStatus({});
+    setPreMoveOutStatus({});
+    setChargeListPrices({});
+    setChargeListChecked({});
+  };
+
   // ── Category Icon Mapper ──
   const getCategoryIcon = (category?: string) => {
     switch (category) {
@@ -1027,6 +1041,14 @@ export default function Home() {
             >
               <RefreshCw className="h-3 w-3" />
               Reset All
+            </Button>
+            <Button
+              variant="outline"
+              onClick={clearForm}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] border-slate-500/30 hover:border-slate-400/60 text-slate-400 hover:text-white bg-slate-800/20 hover:bg-slate-700/30 transition-all"
+            >
+              <X className="h-3 w-3" />
+              Clear Form
             </Button>
             <Button
               onClick={() => window.print()}
