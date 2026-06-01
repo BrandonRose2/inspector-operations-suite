@@ -1087,76 +1087,77 @@ export default function Home() {
             </table>
           </div>
 
-          {/* ── Metadata / Location Inputs with Building & Unit Dropdowns ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-5 pb-4 border-b border-white/8 print:hidden">
-            <div className="relative">
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
-                Select Building
+          {/* ── Metadata / Location Inputs ── */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-5 pb-4 border-b border-white/8 print:hidden">
+            {/* Building */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[9px] font-bold uppercase tracking-wider text-blue-300/70">
+                Building
               </label>
-              <div className="relative">
-                <Building className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
+              <div className="relative h-8">
+                <Building className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60 pointer-events-none" />
                 <select
                   value={building}
-                  onChange={(e) => {
-                    setBuilding(e.target.value);
-                  }}
-                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/60 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer"
+                  onChange={(e) => setBuilding(e.target.value)}
+                  className={`h-full w-full pl-8 pr-3 bg-slate-950/60 border border-white/10 rounded-lg text-xs focus:outline-none focus:border-blue-400/60 transition-all appearance-none cursor-pointer ${building ? 'text-white' : 'text-slate-500'}`}
                 >
+                  <option value="" className="bg-slate-950 text-slate-400">Select building...</option>
                   {PROPERTIES_DIRECTORY.map((p) => (
-                    <option key={p.name} value={p.name} className="bg-slate-950 text-white">
-                      {p.name}
-                    </option>
+                    <option key={p.name} value={p.name} className="bg-slate-950 text-white">{p.name}</option>
                   ))}
                 </select>
               </div>
             </div>
 
-            <div className="relative">
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
+            {/* Unit */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[9px] font-bold uppercase tracking-wider text-blue-300/70">
                 Unit Number
               </label>
-              <div className="relative">
-                <Hash className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
+              <div className="relative h-8">
+                <Hash className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60 pointer-events-none" />
                 <input
                   type="text"
                   value={unit}
                   onChange={(e) => setUnit(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                   placeholder="e.g. 101"
-                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
+                  className="h-full w-full pl-8 pr-3 bg-slate-950/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
                 />
               </div>
             </div>
 
-            <div className="relative">
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
-                Inspector / Manager Name
+            {/* Manager */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[9px] font-bold uppercase tracking-wider text-blue-300/70">
+                Inspector / Manager
               </label>
-              <div className="relative">
-                <User className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
+              <div className="relative h-8">
+                <User className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60 pointer-events-none" />
                 <input
                   type="text"
                   value={managerName}
                   onChange={(e) => setManagerName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
-                  placeholder="Inspector / Manager name"
-                  className="w-full pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
+                  placeholder="Name"
+                  className="h-full w-full pl-8 pr-3 bg-slate-950/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-400/60 transition-all"
                 />
               </div>
             </div>
 
-            <div className="relative">
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-blue-300/70 mb-1">
+            {/* Date */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[9px] font-bold uppercase tracking-wider text-blue-300/70">
                 Inspection Date &amp; Time
               </label>
-              <div className="relative">
+              <div className="relative h-8">
                 <button
                   type="button"
                   onClick={() => setShowDatePicker(v => !v)}
-                  className="w-full flex items-center gap-2 pl-9 pr-4 py-1.5 bg-slate-950/40 border border-white/8 rounded-lg text-xs text-white focus:outline-none focus:border-blue-400/60 transition-all hover:border-blue-400/40 text-left"
+                  className="h-full w-full flex items-center pl-8 pr-3 bg-slate-950/40 border border-white/10 rounded-lg text-xs focus:outline-none focus:border-blue-400/60 transition-all hover:border-blue-400/40 text-left"
                 >
-                  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60" />
-                  <span className="truncate">{inspectionDate || "Select date & time"}</span>
+                  <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-blue-400/60 pointer-events-none" />
+                  <span className={`truncate ${inspectionDate ? 'text-white' : 'text-slate-500'}`}>{inspectionDate || "Select date & time"}</span>
                 </button>
                 {showDatePicker && (
                   <div className="absolute z-50 top-full left-0 mt-1 bg-slate-900 border border-white/15 rounded-xl shadow-2xl p-3 min-w-[240px]">
