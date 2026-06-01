@@ -451,8 +451,10 @@ export default function Home() {
   // ── Load Active Record from DB when selection changes ──
   useEffect(() => {
     if (activeRecordId === null) {
-      // New unsaved record — clear all fields
-      setBuilding(""); setUnit(""); setManagerName(""); setInspectionDate("");
+      // New unsaved record — clear all fields, pre-fill manager from session
+      setBuilding(""); setUnit("");
+      setManagerName(empSession?.name || "");
+      setInspectionDate("");
       setCustomItems([]); setCheckedTimestamps({}); setMakeReadyStatus({});
       setPreMoveOutStatus({}); setChargeListPrices({}); setChargeListChecked({});
     } else {
@@ -668,7 +670,7 @@ export default function Home() {
   const clearForm = () => {
     setBuilding("");
     setUnit("");
-    setManagerName("");
+    setManagerName(empSession?.name || "");
     setInspectionDate("");
     setDatePickerValue("");
     setCustomItems([]);
