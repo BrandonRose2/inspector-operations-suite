@@ -20,6 +20,7 @@ import {
 
 const EMPLOYEE_COOKIE = "emp_session";
 const ADMIN_PIN = "3698";
+const EIGHT_HOURS_MS = 1000 * 60 * 60 * 8;
 
 // ── JWT helpers for employee sessions ──
 function getSecret() {
@@ -29,7 +30,7 @@ function getSecret() {
 async function signEmployeeToken(employeeId: number, employeeName: string): Promise<string> {
   return new SignJWT({ employeeId, employeeName })
     .setProtectedHeader({ alg: "HS256" })
-    .setExpirationTime(Math.floor((Date.now() + ONE_YEAR_MS) / 1000))
+    .setExpirationTime(Math.floor((Date.now() + EIGHT_HOURS_MS) / 1000))
     .sign(getSecret());
 }
 
@@ -142,7 +143,7 @@ export const employeeRouter = router({
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.cookie(EMPLOYEE_COOKIE, token, {
         ...cookieOptions,
-        maxAge: ONE_YEAR_MS,
+        maxAge: EIGHT_HOURS_MS,
       });
       return { success: true, name: emp.employeeName };
     }),
